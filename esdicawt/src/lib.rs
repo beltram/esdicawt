@@ -8,6 +8,7 @@ pub use {
 
 pub use crate::spec::reexports::coset;
 pub use cose_key;
+pub use cose_signature::{CoseSigner, CoseVerifier};
 pub use esdicawt_spec as spec;
 pub use holder::{
     Holder, SdCwtVerified,
@@ -32,6 +33,7 @@ pub use verifier::{
 };
 
 pub(crate) mod any_digest;
+mod cose_signature;
 mod holder;
 mod issuer;
 mod lookup;

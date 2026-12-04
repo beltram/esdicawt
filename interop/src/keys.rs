@@ -58,6 +58,14 @@ impl signature::Signer<AnySignature> for AnySigningKey {
     }
 }
 
+impl esdicawt::CoseSigner for AnySigningKey {
+    type Signature = AnySignature;
+
+    fn algorithm(&self) -> Algorithm {
+        Self::algorithm(self)
+    }
+}
+
 impl signature::Keypair for AnySigningKey {
     type VerifyingKey = AnyVerifyingKey;
 
@@ -155,6 +163,10 @@ impl AsRef<[u8]> for AnyVerifyingKey {
     fn as_ref(&self) -> &[u8] {
         &self.bytes
     }
+}
+
+impl esdicawt::CoseVerifier for AnyVerifyingKey {
+    type Signature = AnySignature;
 }
 
 impl signature::Verifier<AnySignature> for AnyVerifyingKey {

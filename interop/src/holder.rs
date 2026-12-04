@@ -1,11 +1,11 @@
 use crate::{
     PresentArgs,
-    keys::{AnySignature, AnySigningKey, AnyVerifyingKey},
+    keys::{AnySigningKey, AnyVerifyingKey},
     token::{Sign1, decode, disclosure_salt, issuer_keyset, read_stdin, time_verification, unsupported, write_stdout},
 };
 use ciborium::Value;
 use esdicawt::{
-    Holder, HolderParams, HolderValidationParams, KbtIatOrCti, Presentation, coset,
+    Holder, HolderParams, HolderValidationParams, KbtIatOrCti, Presentation,
     spec::{NoClaims, blinded_claims::SaltedArray},
 };
 use std::{collections::HashSet, path::Path, time::Duration};
@@ -92,7 +92,6 @@ impl Holder for CliHolder {
     type Error = std::convert::Infallible;
     type Hasher = sha2::Sha256;
     type Signer = AnySigningKey;
-    type Signature = AnySignature;
     type Verifier = AnyVerifyingKey;
 
     type IssuerPayloadClaims = Value;
@@ -101,10 +100,6 @@ impl Holder for CliHolder {
     type KbtProtectedClaims = NoClaims;
     type KbtUnprotectedClaims = NoClaims;
     type KbtPayloadClaims = NoClaims;
-
-    fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-        self.signing_key.algorithm()
-    }
 
     fn new(signing_key: Self::Signer) -> Self {
         Self {

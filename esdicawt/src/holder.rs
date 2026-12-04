@@ -1,5 +1,5 @@
 use crate::{
-    HolderParams, HolderValidationParams, KbtIatOrCti, SdCwtHolderError, SdCwtHolderValidationError,
+    CoseSigner, CoseVerifier, HolderParams, HolderValidationParams, KbtIatOrCti, SdCwtHolderError, SdCwtHolderValidationError,
     holder::validation::validate_disclosures,
     signature_verifier::validate_cose_sign1_signature,
     spec::{
@@ -27,16 +27,16 @@ pub trait Holder {
 
     type Hasher: digest::Digest + Clone;
 
-    type Signature: signature::SignatureEncoding;
-
+    /// Its 'alg' and signature encoding are the ones of the SD-KBTs it signs
     #[cfg(not(feature = "pem"))]
-    type Signer: signature::Signer<Self::Signature>;
+    type Signer: CoseSigner;
 
+    /// Its 'alg' and signature encoding are the ones of the SD-KBTs it signs
     #[cfg(feature = "pem")]
-    type Signer: signature::Signer<Self::Signature> + pkcs8::DecodePrivateKey;
+    type Signer: CoseSigner + pkcs8::DecodePrivateKey;
 
     // to verify our own ConfirmationKey
-    type Verifier: signature::Verifier<Self::Signature> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
+    type Verifier: CoseVerifier<Signature = <Self::Signer as CoseSigner>::Signature> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
 
     type IssuerPayloadClaims: Select;
     type IssuerProtectedClaims: CustomClaims;
@@ -44,8 +44,6 @@ pub trait Holder {
     type KbtProtectedClaims: CustomClaims;
     type KbtUnprotectedClaims: CustomClaims;
     type KbtPayloadClaims: CustomClaims;
-
-    fn cwt_algorithm(&self) -> coset::iana::Algorithm;
 
     #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtHolderError<Self::Error>> {
@@ -217,7 +215,7 @@ pub trait Holder {
         }
 
         // --- protected ---
-        let alg = coset::Algorithm::Assigned(self.cwt_algorithm());
+        let alg = coset::Algorithm::Assigned(CoseSigner::algorithm(self.signer()));
         let protected = KbtProtected::<Self::IssuerPayloadClaims, Self::Hasher, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims, Self::KbtProtectedClaims> {
             alg: alg.into(),
             kcwt: sd_cwt.0,
@@ -571,7 +569,6 @@ mod tests {
                     KbtPayloadClaims = NoClaims,
                     Error = std::convert::Infallible,
                     Signer = ed25519_dalek::SigningKey,
-                    Signature = ed25519_dalek::Signature,
                     Verifier = ed25519_dalek::VerifyingKey,
                     Hasher = sha2::Sha256,
                 >,

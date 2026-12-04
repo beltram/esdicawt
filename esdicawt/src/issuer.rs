@@ -18,21 +18,23 @@ use ciborium::Value;
 use coset::{AsCborValue as _, TaggedCborSerializable as _};
 use signature::{Keypair, SignatureEncoding, Signer};
 
+use crate::CoseSigner;
+
 pub trait Issuer {
     type Error: core::error::Error + Send + Sync;
     type Hasher: digest::Digest + Clone;
-
-    type Signature: signature::SignatureEncoding;
 
     type ProtectedClaims: CustomClaims;
     type UnprotectedClaims: CustomClaims;
     type PayloadClaims: Select;
 
+    /// Its 'alg' and signature encoding are the ones of the SD-CWTs it signs
     #[cfg(not(feature = "pem"))]
-    type Signer: Signer<Self::Signature> + Keypair;
+    type Signer: CoseSigner + Keypair;
 
+    /// Its 'alg' and signature encoding are the ones of the SD-CWTs it signs
     #[cfg(feature = "pem")]
-    type Signer: Signer<<Self as Issuer>::Signature> + Keypair + pkcs8::DecodePrivateKey;
+    type Signer: CoseSigner + Keypair + pkcs8::DecodePrivateKey;
 
     fn new(signing_key: <Self as Issuer>::Signer) -> Self
     where
@@ -62,8 +64,6 @@ pub trait Issuer {
 
     fn signer(&self) -> &<Self as Issuer>::Signer;
 
-    fn cwt_algorithm(&self) -> coset::iana::Algorithm;
-
     fn hash_algorithm(&self) -> SdHashAlg;
 
     #[allow(clippy::type_complexity)]
@@ -72,7 +72,7 @@ pub trait Issuer {
         csprng: &mut dyn rand_core::CryptoRng,
         params: IssuerParams<'_, Self::PayloadClaims, Self::ProtectedClaims, Self::UnprotectedClaims>,
     ) -> Result<Vec<u8>, SdCwtIssuerError<<Self as Issuer>::Error>> {
-        let alg = Issuer::cwt_algorithm(self);
+        let alg = CoseSigner::algorithm(Issuer::signer(self));
 
         let mut protected_builder = coset::HeaderBuilder::new()
             .algorithm(alg)
@@ -508,7 +508,6 @@ mod tests {
     fn should_be_object_safe(
         issuer: Box<
             dyn Issuer<
-                    Signature = ed25519_dalek::Signature,
                     ProtectedClaims = NoClaims,
                     UnprotectedClaims = NoClaims,
                     PayloadClaims = CustomTokenClaims,

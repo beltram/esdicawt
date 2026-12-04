@@ -3,7 +3,7 @@ pub mod params;
 pub mod walk;
 
 use crate::{
-    CwtStdLabel, ShallowVerifierParams, VerifierParams,
+    CoseVerifier, CwtStdLabel, ShallowVerifierParams, VerifierParams,
     any_digest::AnyDigest,
     elapsed_since_epoch,
     signature_verifier::cose_sign1_tbs,
@@ -21,9 +21,8 @@ use std::rc::Rc;
 pub trait Verifier {
     type Error: core::error::Error + Send + Sync;
 
-    type HolderSignature: signature::SignatureEncoding;
-
-    type HolderVerifier: signature::Verifier<Self::HolderSignature> + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
+    /// Its signature encoding is the one of the SD-KBTs it verifies
+    type HolderVerifier: CoseVerifier + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
 
     type IssuerProtectedClaims: CustomClaims;
     type IssuerUnprotectedClaims: CustomClaims;
@@ -123,8 +122,7 @@ pub trait Verifier {
 #[allow(clippy::type_complexity)]
 fn __verify_sd_kbt_batch<
     Error: core::error::Error + Send + Sync,
-    HolderSignature: signature::SignatureEncoding,
-    HolderVerifier: signature::Verifier<HolderSignature> + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
+    HolderVerifier: CoseVerifier + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     IssuerPayloadClaims: Select,
@@ -308,8 +306,7 @@ fn __verify_sd_kbt_claims<
 #[allow(clippy::type_complexity)]
 fn __shallow_batch_verify_sd_kbt<
     Error: core::error::Error + Send + Sync,
-    HolderSignature: signature::SignatureEncoding,
-    HolderVerifier: signature::Verifier<HolderSignature> + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
+    HolderVerifier: CoseVerifier + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     IssuerPayloadClaims: Select,
@@ -470,7 +467,7 @@ fn __shallow_batch_verify_sd_kbt<
                     return Err(SdCwtVerifierError::UnexpectedKeyConfirmation);
                 }
 
-                let kbt_signature = HolderSignature::try_from(&kbt.signature).map_err(|_| SdCwtVerifierError::SignatureEncodingError)?;
+                let kbt_signature = <HolderVerifier as CoseVerifier>::Signature::try_from(&kbt.signature).map_err(|_| SdCwtVerifierError::SignatureEncodingError)?;
                 holder_verifier_key.verify(&kbt_tbs, &kbt_signature)?;
                 // After validation, the SD-CWT MUST be extracted from the kcwt header, and validated as described in Section 7.2 of [RFC8392].
                 // verify signature if a verifying key supplied
@@ -1717,7 +1714,6 @@ mod tests {
                     KbtUnprotectedClaims = NoClaims,
                     KbtPayloadClaims = NoClaims,
                     Error = std::convert::Infallible,
-                    HolderSignature = ed25519_dalek::Signature,
                     HolderVerifier = ed25519_dalek::VerifyingKey,
                 >,
         >,
@@ -1818,7 +1814,6 @@ pub mod test_utils {
 
     impl<T: Select, U: CustomClaims> Verifier for HybridVerifier<T, U> {
         type Error = std::convert::Infallible;
-        type HolderSignature = ed25519_dalek::Signature;
         type HolderVerifier = ed25519_dalek::VerifyingKey;
         type IssuerProtectedClaims = NoClaims;
         type IssuerUnprotectedClaims = NoClaims;
