@@ -40,11 +40,13 @@ mod signature_verifier;
 #[cfg(test)]
 pub mod snapshots;
 pub(crate) mod time;
+#[cfg(any(feature = "ed25519", feature = "p256", feature = "p384"))]
+pub mod vendor;
 mod verifier;
 
 #[cfg(feature = "test-utils")]
 pub mod test_utils {
-    pub use crate::{holder::test_utils::*, issuer::test_utils::*};
+    pub use crate::holder::test_utils::*;
 }
 
 /// Hasher of the Salted Disclosed Claims for the 'sd_alg' of an SD-CWT, among the ones enabled by the features

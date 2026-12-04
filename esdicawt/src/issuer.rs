@@ -206,7 +206,8 @@ pub trait Issuer {
 
 #[cfg(test)]
 mod tests {
-    use super::{claims::CustomTokenClaims, test_utils::Ed25519Issuer};
+    use super::claims::CustomTokenClaims;
+    use crate::vendor::Ed25519Issuer;
     use crate::{
         CwtStdLabel, Issuer, IssuerParams, StatusParams, TimeArg, elapsed_since_epoch,
         issuer::claims::FullClaims,
@@ -282,7 +283,7 @@ mod tests {
     fn should_generate_valid_sd_cwt() {
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let issuer = Ed25519Issuer::new(issuer_signing_key);
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key);
 
         let exp = core::time::Duration::from_secs(90);
         let params = IssuerParams {
@@ -472,7 +473,7 @@ mod tests {
     fn issue<T: Select>(payload: Option<T>) -> (SdCwtIssued<T, sha2::Sha256>, ed25519_dalek::SigningKey) {
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let issuer = Ed25519Issuer::new(issuer_signing_key);
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key);
 
         let sd_cwt = issuer
             .issue_cwt(
@@ -628,101 +629,10 @@ pub mod claims {
     }
 }
 
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    use super::*;
-    use crate::spec::{EsdicawtSpecError, NoClaims, Select};
-    use status_list::issuer::StatusListIssuer;
-
-    pub struct Ed25519Issuer<T: Select> {
-        pub signer: ed25519_dalek::SigningKey,
-        pub _marker: core::marker::PhantomData<T>,
-    }
-
-    impl<T: Select> Issuer for Ed25519Issuer<T> {
-        type Error = EsdicawtSpecError;
-        type Signer = ed25519_dalek::SigningKey;
-        type Hasher = sha2::Sha256;
-        type Signature = ed25519_dalek::Signature;
-
-        type ProtectedClaims = NoClaims;
-        type UnprotectedClaims = NoClaims;
-        type PayloadClaims = T;
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self {
-                signer: signing_key,
-                _marker: Default::default(),
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signer
-        }
-
-        fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-            coset::iana::Algorithm::EdDSA
-        }
-
-        fn hash_algorithm(&self) -> SdHashAlg {
-            SdHashAlg::Sha256
-        }
-    }
-
-    impl<T: Select> StatusListIssuer for Ed25519Issuer<T> {
-        type StatusListIssuerError = EsdicawtSpecError;
-        type StatusListIssuerSigner = ed25519_dalek::SigningKey;
-        type StatusListIssuerHasher = sha2::Sha256;
-        type StatusListIssuerSignature = ed25519_dalek::Signature;
-
-        fn status_list_token_signer(&self) -> &Self::StatusListIssuerSigner {
-            &self.signer
-        }
-
-        fn status_list_token_cwt_algorithm(&self) -> coset::iana::Algorithm {
-            coset::iana::Algorithm::EdDSA
-        }
-    }
-
-    pub struct P256Issuer<T: Select> {
-        signing_key: p256::ecdsa::SigningKey,
-        _marker: core::marker::PhantomData<T>,
-    }
-
-    impl<T: Select> Issuer for P256Issuer<T> {
-        type Error = EsdicawtSpecError;
-        type Signer = p256::ecdsa::SigningKey;
-        type Hasher = sha2::Sha256;
-        type Signature = p256::ecdsa::Signature;
-
-        type ProtectedClaims = NoClaims;
-        type UnprotectedClaims = NoClaims;
-        type PayloadClaims = T;
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self {
-                signing_key,
-                _marker: Default::default(),
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-            coset::iana::Algorithm::ES256
-        }
-
-        fn hash_algorithm(&self) -> SdHashAlg {
-            SdHashAlg::Sha256
-        }
-    }
-}
-
 #[cfg(test)]
 pub mod snapshot {
-    use super::{claims::FullClaims, test_utils::*, *};
+    use super::{claims::FullClaims, *};
+    use crate::vendor::Ed25519Issuer;
     use crate::{
         StatusParams,
         issuer::claims::{FullClaimsAllRedacted, FullClaimsNoRedaction},
@@ -738,7 +648,7 @@ pub mod snapshot {
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rng);
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rng);
 
-        let issuer = Ed25519Issuer::new(issuer_signing_key.clone());
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key.clone());
         let holder_confirmation_key = (&holder_signing_key.verifying_key()).try_into().unwrap();
         let payload = FullClaims {
             name: Some("Alice Smith".to_string()),

@@ -1,48 +1,11 @@
 use esdicawt::{
-    Holder, Issuer, Verifier,
-    spec::{CustomClaims, EsdicawtSpecError, NoClaims, SdHashAlg, Select, reexports::coset::iana::Algorithm},
+    Holder, Verifier,
+    spec::{CustomClaims, EsdicawtSpecError, NoClaims, Select, reexports::coset::iana::Algorithm},
 };
 
 pub mod ed25519 {
     use super::*;
-
-    pub struct Ed25519Issuer<T: Select, H: digest::Digest + Clone> {
-        signing_key: ed25519_dalek::SigningKey,
-        _marker: core::marker::PhantomData<(T, H)>,
-    }
-
-    impl<T: Select, H: digest::Digest + Clone> Issuer for Ed25519Issuer<T, H> {
-        type Error = core::convert::Infallible;
-        type Signer = ed25519_dalek::SigningKey;
-        type Hasher = H;
-        type Signature = ed25519_dalek::Signature;
-
-        type PayloadClaims = T;
-        type ProtectedClaims = NoClaims;
-        type UnprotectedClaims = NoClaims;
-
-        fn new(signing_key: Self::Signer) -> Self
-        where
-            Self: Sized,
-        {
-            Self {
-                signing_key,
-                _marker: Default::default(),
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn cwt_algorithm(&self) -> Algorithm {
-            Algorithm::EdDSA
-        }
-
-        fn hash_algorithm(&self) -> SdHashAlg {
-            SdHashAlg::Sha256
-        }
-    }
+    pub use esdicawt::vendor::Ed25519Issuer;
 
     pub struct Ed25519Holder<T: Select, H: digest::Digest + Clone> {
         signing_key: ed25519_dalek::SigningKey,

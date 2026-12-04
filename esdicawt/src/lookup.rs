@@ -106,7 +106,8 @@ mod tests {
     use crate::{
         Holder, HolderParams, Issuer, IssuerParams, Presentation, StatusParams, Verifier,
         spec::{CustomClaims, NoClaims, SdCwtClaim, Select, SelectExt, issuance::SdCwtIssued, key_binding::KbtCwt, sd, verified::KbtCwtVerified},
-        test_utils::{Ed25519Holder, Ed25519Issuer},
+        test_utils::Ed25519Holder,
+        vendor::Ed25519Issuer,
     };
     use ciborium::cbor;
     use cose_key::keyset::CoseKeySet;
@@ -248,7 +249,7 @@ mod tests {
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
 
-        let issuer = Ed25519Issuer::new(issuer_signing_key.clone());
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key.clone());
 
         let issue_params = IssuerParams {
             protected_claims: None,

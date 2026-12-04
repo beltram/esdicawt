@@ -2,6 +2,7 @@ use crate::crypto::ed25519::{Ed25519Holder, Ed25519Issuer, Ed25519Verifier};
 use ciborium::{Value, value::Error};
 use cose_key::keyset::CoseKeySet;
 use criterion::{BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main, measurement::WallTime};
+use esdicawt::vendor::SdHasher;
 use esdicawt::{
     Holder, HolderParams, Issuer, IssuerParams, SdCwtVerified, ShallowVerifierParams, StatusParams, Verifier, VerifierParams,
     spec::{CwtAny, Select, SelectExt},
@@ -23,7 +24,7 @@ fn issue_bench(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_issuer<H: digest::Digest + Clone>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
+fn bench_issuer<H: SdHasher>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
     let (mut rng, issuer, params, ..) = issuer::<H>(&i);
     group.bench_with_input(BenchmarkId::new(name, i), &params, |b, params| {
         // the params are consumed by the issuer so a fresh copy is supplied (untimed) to each iteration
@@ -46,7 +47,7 @@ fn holder_bench(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_holder<H: digest::Digest + Clone>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
+fn bench_holder<H: SdHasher>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
     let (holder, sd_cwt, _) = holder::<H>(&i);
     group.bench_with_input(BenchmarkId::new(name, i), &sd_cwt, |b, sd_cwt| {
         // the SD-CWT and params are consumed by the holder so fresh ones are supplied (untimed) to each iteration
@@ -69,7 +70,7 @@ fn verifier_bench(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_verifier<H: digest::Digest + Clone>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
+fn bench_verifier<H: SdHasher>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
     // verification does not consume its inputs so they are built once, outside of the measured routine
     let (verifier, sd_kbt, params, cks) = verifier::<H>(&i);
     group.bench_with_input(BenchmarkId::new(name, i), &sd_kbt, |b, sd_kbt| {
@@ -86,7 +87,7 @@ fn verifier_batch_bench(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_verifier_batch<H: digest::Digest + Clone>(group: &mut BenchmarkGroup<WallTime>, id: BenchmarkId, nb_claims: usize, nb_sd_kbt: usize) {
+fn bench_verifier_batch<H: SdHasher>(group: &mut BenchmarkGroup<WallTime>, id: BenchmarkId, nb_claims: usize, nb_sd_kbt: usize) {
     // building a batch is expensive so it is only done for the benchmarks selected by the filter, the first time criterion
     // runs this one, then reused for the following runs since verification does not consume its inputs
     let input = std::cell::OnceCell::new();
@@ -117,7 +118,7 @@ fn shallow_verifier_bench(c: &mut Criterion) {
 }
 
 #[allow(dead_code)]
-fn bench_shallow_verifier<H: digest::Digest + Clone>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
+fn bench_shallow_verifier<H: SdHasher>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
     // verification does not consume its inputs so they are built once, outside of the measured routine
     let (verifier, sd_kbt, params, cks) = shallow_verifier::<H>(&i);
     group.bench_with_input(BenchmarkId::new(name, i), &sd_kbt, |b, sd_kbt| {
@@ -129,7 +130,7 @@ fn bench_shallow_verifier<H: digest::Digest + Clone>(group: &mut BenchmarkGroup<
     });
 }
 
-fn issuer<H: digest::Digest + Clone>(
+fn issuer<H: SdHasher>(
     nb_claims: &usize,
 ) -> (
     rand::rngs::ThreadRng,
@@ -166,7 +167,7 @@ fn issuer<H: digest::Digest + Clone>(
     (rng, issuer, issuer_params, cks, holder)
 }
 
-fn holder<H: digest::Digest + Clone>(nb_claims: &usize) -> (Ed25519Holder<VarSizePayload, H>, SdCwtVerified<VarSizePayload, H>, CoseKeySet) {
+fn holder<H: SdHasher>(nb_claims: &usize) -> (Ed25519Holder<VarSizePayload, H>, SdCwtVerified<VarSizePayload, H>, CoseKeySet) {
     let (mut rng, issuer, issuer_params, cks, holder) = issuer::<H>(nb_claims);
     let sd_cwt = issuer.issue_cwt(&mut rng, issuer_params).unwrap();
 
@@ -193,7 +194,7 @@ fn holder_params() -> HolderParams<'static> {
     }
 }
 
-fn verifier<H: digest::Digest + Clone>(nb_claims: &usize) -> (Ed25519Verifier<VarSizePayload>, Vec<u8>, VerifierParams<'_>, CoseKeySet) {
+fn verifier<H: SdHasher>(nb_claims: &usize) -> (Ed25519Verifier<VarSizePayload>, Vec<u8>, VerifierParams<'_>, CoseKeySet) {
     let (holder, sd_cwt, cks) = holder::<H>(nb_claims);
 
     let sd_kbt = holder.new_presentation_raw(sd_cwt, holder_params()).unwrap();
@@ -216,7 +217,7 @@ fn verifier<H: digest::Digest + Clone>(nb_claims: &usize) -> (Ed25519Verifier<Va
     (verifier, sd_kbt, params, cks)
 }
 
-fn verifier_batch<H: digest::Digest + Clone>(nb_claims: usize, nb_sd_kbt: usize) -> (Ed25519Verifier<VarSizePayload>, Vec<Vec<u8>>, VerifierParams<'static>, CoseKeySet) {
+fn verifier_batch<H: SdHasher>(nb_claims: usize, nb_sd_kbt: usize) -> (Ed25519Verifier<VarSizePayload>, Vec<Vec<u8>>, VerifierParams<'static>, CoseKeySet) {
     let (mut rng, issuer, issuer_params, cks, holder) = issuer::<H>(&nb_claims);
 
     let mut sd_kbts = Vec::with_capacity(nb_sd_kbt);
@@ -244,7 +245,7 @@ fn verifier_batch<H: digest::Digest + Clone>(nb_claims: usize, nb_sd_kbt: usize)
     (verifier, sd_kbts, params, cks)
 }
 
-fn shallow_verifier<H: digest::Digest + Clone>(i: &usize) -> (Ed25519Verifier<VarSizePayload>, Vec<u8>, ShallowVerifierParams, CoseKeySet) {
+fn shallow_verifier<H: SdHasher>(i: &usize) -> (Ed25519Verifier<VarSizePayload>, Vec<u8>, ShallowVerifierParams, CoseKeySet) {
     let (holder, sd_cwt, cks) = holder::<H>(i);
 
     let sd_kbt = holder.new_presentation_raw(sd_cwt, holder_params()).unwrap();

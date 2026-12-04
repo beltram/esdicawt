@@ -151,7 +151,8 @@ mod tests {
             issuance::SdCwtIssued,
             sd,
         },
-        test_utils::{Ed25519Holder, Ed25519Issuer},
+        test_utils::Ed25519Holder,
+        vendor::Ed25519Issuer,
     };
     use ciborium::{Value, cbor};
     use cose_key::keyset::CoseKeySet;

@@ -338,12 +338,12 @@ mod tests {
     use crate::{
         CwtStdLabel, Issuer, IssuerParams, Presentation, StatusParams, TimeArg,
         holder::{accessor::ClaimSetExt, params::CborPath},
-        issuer::test_utils::Ed25519Issuer,
         lookup::TokenQuery,
         spec::{
             NoClaims, SdCwtClaim,
             blinded_claims::{SaltedClaim, SaltedEntry},
         },
+        vendor::Ed25519Issuer,
     };
     use ciborium::cbor;
     use cose_key::keyset::CoseKeySet;
@@ -713,8 +713,9 @@ mod snapshot {
         Issuer, Presentation, TimeVerification,
         holder::claims::{CustomTokenClaims, CustomTokenClaimsAllRedacted},
         issuer::snapshot::issuer_params,
-        test_utils::{Ed25519Holder, Ed25519Issuer},
+        test_utils::Ed25519Holder,
         time::TimeArg,
+        vendor::Ed25519Issuer,
     };
     use cose_key::keyset::CoseKeySet;
     use insta::*;
@@ -727,7 +728,7 @@ mod snapshot {
         let cks = CoseKeySet::builder().with(&issuer_signing_key.verifying_key()).unwrap().build();
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rng);
 
-        let issuer = Ed25519Issuer::new(issuer_signing_key);
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key);
         let holder_confirmation_key = (&holder_signing_key.verifying_key()).try_into().unwrap();
         let payload = CustomTokenClaimsAllRedacted(CustomTokenClaims {
             name: Some("Alice Smith".to_string()),

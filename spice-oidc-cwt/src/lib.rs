@@ -857,40 +857,11 @@ mod tests {
 mod ed25519 {
     use crate::SpiceOidcClaims;
     use esdicawt::{
-        Holder, Issuer,
-        spec::{EsdicawtSpecError, NoClaims, SdHashAlg, reexports::coset},
+        Holder,
+        spec::{NoClaims, reexports::coset},
     };
 
-    pub struct Ed25519Issuer {
-        signing_key: ed25519_dalek::SigningKey,
-    }
-
-    impl Issuer for Ed25519Issuer {
-        type Error = EsdicawtSpecError;
-        type Hasher = sha2::Sha256;
-        type Signer = ed25519_dalek::SigningKey;
-        type Signature = ed25519_dalek::Signature;
-
-        type ProtectedClaims = NoClaims;
-        type UnprotectedClaims = NoClaims;
-        type PayloadClaims = SpiceOidcClaims;
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self { signing_key }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-            coset::iana::Algorithm::EdDSA
-        }
-
-        fn hash_algorithm(&self) -> SdHashAlg {
-            SdHashAlg::Sha256
-        }
-    }
+    pub type Ed25519Issuer = esdicawt::vendor::Ed25519Issuer<SpiceOidcClaims>;
 
     pub struct Ed25519Holder {
         signing_key: ed25519_dalek::SigningKey,
