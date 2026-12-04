@@ -9,47 +9,12 @@ use rng::*;
 use esdicawt::{
     Holder, HolderParams, Issuer, IssuerParams, Presentation, TimeArg,
     cose_key::keyset::CoseKeySet,
-    spec::{
-        EsdicawtSpecError, NoClaims, SdHashAlg, Select,
-        reexports::{coset, coset::iana::Algorithm},
-    },
+    spec::{EsdicawtSpecError, NoClaims, Select, reexports::coset::iana::Algorithm},
 };
 use pkcs8::DecodePrivateKey;
 
-pub struct P384Issuer<T: Select> {
-    signing_key: p384::ecdsa::SigningKey,
-    _marker: core::marker::PhantomData<T>,
-}
-
-impl<T: Select> Issuer for P384Issuer<T> {
-    type Error = EsdicawtSpecError;
-    type Signer = p384::ecdsa::SigningKey;
-    type Hasher = sha2::Sha256;
-    type Signature = p384::ecdsa::Signature;
-
-    type ProtectedClaims = NoClaims;
-    type UnprotectedClaims = NoClaims;
-    type PayloadClaims = T;
-
-    fn new(signing_key: Self::Signer) -> Self {
-        Self {
-            signing_key,
-            _marker: Default::default(),
-        }
-    }
-
-    fn signer(&self) -> &Self::Signer {
-        &self.signing_key
-    }
-
-    fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-        Algorithm::ES384
-    }
-
-    fn hash_algorithm(&self) -> SdHashAlg {
-        SdHashAlg::Sha256
-    }
-}
+/// the test vectors use SHA-256 for the Salted Disclosed Claims even though they are signed with ES384
+pub type P384Issuer<T> = esdicawt::vendor::P384Issuer<T, sha2::Sha256>;
 
 pub struct P256Holder<T: Select> {
     signing_key: p256::ecdsa::SigningKey,

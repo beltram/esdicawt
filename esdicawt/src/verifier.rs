@@ -657,7 +657,8 @@ mod tests {
         CwtTimeError, HolderParams, Issuer, IssuerParams, Presentation, SdCwtVerifierError, StatusParams, TimeArg, Verifier, VerifierParams, elapsed_since_epoch,
         holder::Holder,
         spec::{CustomClaims, CwtAny, NoClaims, Select, decoy, sd, verified::KbtCwtVerified},
-        test_utils::{Ed25519Holder, Ed25519Issuer},
+        test_utils::Ed25519Holder,
+        vendor::Ed25519Issuer,
         verifier::{VerifierWithStatus, error::SdCwtStatusVerifierError, test_utils::HybridVerifier},
     };
     use ciborium::{Value, cbor};
@@ -973,7 +974,7 @@ mod tests {
 
         let present = |payload: Value| {
             let issuer_params = default_issuer_params(Some(payload), &holder_signing_key);
-            let sd_cwt = Ed25519Issuer::new(issuer_signing_key.clone()).issue_cwt(&mut rand::rng(), issuer_params).unwrap();
+            let sd_cwt = Ed25519Issuer::<_>::new(issuer_signing_key.clone()).issue_cwt(&mut rand::rng(), issuer_params).unwrap();
             // a Holder would refuse it, so its validation is skipped
             let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
             holder.new_presentation(sd_cwt.into(), default_holder_params()).unwrap().to_cbor_bytes().unwrap()
@@ -1139,10 +1140,7 @@ mod tests {
             ttl: None,
             key_id: None,
         };
-        let status_issuer = Ed25519Issuer::<Value> {
-            signer: issuer_signing_key,
-            _marker: Default::default(),
-        };
+        let status_issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
         let status_token = status_issuer.issue_status_list_token(&status_list, status_list_issuer_params.clone()).unwrap();
 
         // 1. nominal case, status_token is found, status at index is valid
@@ -1198,10 +1196,7 @@ mod tests {
         issuer_params.status.status_list_bit_index = 63;
         let (cks, sd_kbt, issuer_signing_key) = generate_sd_kbt(issuer_params.clone(), default_holder_params::<NoClaims>(), &holder_signing_key);
         let status_list_cks = &cks;
-        let status_issuer = Ed25519Issuer::<Value> {
-            signer: issuer_signing_key,
-            _marker: Default::default(),
-        };
+        let status_issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
         let status_token = status_issuer.issue_status_list_token(&status_list, status_list_issuer_params.clone()).unwrap();
         verifier.insert_status_in_cache(&status_uri, status_token.to_cbor_bytes().unwrap(), &cks);
 
@@ -1231,7 +1226,7 @@ mod tests {
         };
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let issuer = Ed25519Issuer::new(issuer_signing_key.clone());
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key.clone());
         let issuer_params = default_issuer_params(Some(payload), &holder_signing_key);
 
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params.clone()).unwrap().to_cbor_bytes().unwrap();
@@ -1561,7 +1556,7 @@ mod tests {
             issuer_params.expiry = Some(TimeArg::Absolute(elapsed_since_epoch() - core::time::Duration::from_secs(2)));
             issuer_params.with_issued_at = false;
             issuer_params.with_not_before = false;
-            let sd_cwt = Ed25519Issuer::new(issuer_signing_key).issue_cwt(&mut rand::rng(), issuer_params).unwrap();
+            let sd_cwt = Ed25519Issuer::<_>::new(issuer_signing_key).issue_cwt(&mut rand::rng(), issuer_params).unwrap();
 
             let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key);
             let leeway = core::time::Duration::from_secs(10);
@@ -1650,7 +1645,7 @@ mod tests {
     ) -> (CoseKeySet, Vec<u8>, ed25519_dalek::SigningKey) {
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
 
-        let issuer = Ed25519Issuer::new(issuer_signing_key.clone());
+        let issuer = Ed25519Issuer::<_>::new(issuer_signing_key.clone());
 
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap();
         let holder = Ed25519Holder::<Value, U>::new(holder_signing_key.clone());
