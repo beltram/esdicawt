@@ -27,13 +27,15 @@ pub trait Holder {
 
     type Hasher: digest::Digest + Clone;
 
+    type Signature: signature::SignatureEncoding;
+
     #[cfg(not(feature = "pem"))]
     type Signer: signature::Signer<Self::Signature>;
 
     #[cfg(feature = "pem")]
     type Signer: signature::Signer<Self::Signature> + pkcs8::DecodePrivateKey;
 
-    type Signature: signature::SignatureEncoding;
+    // to verify our own ConfirmationKey
     type Verifier: signature::Verifier<Self::Signature> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
 
     type IssuerPayloadClaims: Select;
@@ -334,7 +336,7 @@ impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: Cus
 
 #[cfg(test)]
 mod tests {
-    use super::{claims::CustomTokenClaims, test_utils::Ed25519Holder, *};
+    use super::{claims::CustomTokenClaims, *};
     use crate::{
         CwtStdLabel, Issuer, IssuerParams, Presentation, StatusParams, TimeArg,
         holder::{accessor::ClaimSetExt, params::CborPath},
@@ -343,7 +345,7 @@ mod tests {
             NoClaims, SdCwtClaim,
             blinded_claims::{SaltedClaim, SaltedEntry},
         },
-        vendor::Ed25519Issuer,
+        vendor::{Ed25519Holder, Ed25519Issuer},
     };
     use ciborium::cbor;
     use cose_key::keyset::CoseKeySet;
@@ -394,7 +396,7 @@ mod tests {
 
         let sd_cwt = sd_cwt.to_cbor_bytes().unwrap();
 
-        let holder = Ed25519Holder::<CustomTokenClaims, NoClaims>::new(holder_signing_key);
+        let holder = Ed25519Holder::<CustomTokenClaims>::new(holder_signing_key);
 
         let presentation = Presentation::Path(Box::new(|path| match path {
             [CborPath::Str(label), ..] if label == "name" => true,
@@ -482,7 +484,7 @@ mod tests {
         };
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issue_params).unwrap().to_cbor_bytes().unwrap();
 
-        let holder = Ed25519Holder::<CustomTokenClaims, NoClaims>::new(holder_signing_key);
+        let holder = Ed25519Holder::<CustomTokenClaims>::new(holder_signing_key);
         let presentation_params = HolderParams {
             presentation: Presentation::Full,
             audience: "https://example.com/r/ab",
@@ -533,7 +535,7 @@ mod tests {
         let issuer_params = crate::issuer::snapshot::issuer_params(Some(payload), &holder_confirmation_key);
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap();
 
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key);
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key);
         let sd_cwt = holder.verify_sd_cwt(&sd_cwt, Default::default(), &cks).unwrap();
 
         let count_decoys = |d: &[&SaltedEntry<Value>]| d.iter().filter(|d| matches!(d, SaltedEntry::Decoy(_))).count();
@@ -655,57 +657,6 @@ pub mod claims {
     }
 }
 
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    use crate::spec::{CustomClaims, NoClaims, Select, reexports::coset};
-
-    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-    pub struct Ed25519Holder<DisclosedClaims: CustomClaims, KbtClaims: CustomClaims> {
-        signing_key: ed25519_dalek::SigningKey,
-        verifying_key: ed25519_dalek::VerifyingKey,
-        pub _marker: core::marker::PhantomData<(DisclosedClaims, KbtClaims)>,
-    }
-
-    impl<T: Select, U: CustomClaims> super::Holder for Ed25519Holder<T, U>
-    where
-        ed25519_dalek::SigningKey: signature::Signer<ed25519_dalek::Signature>,
-    {
-        type Error = std::convert::Infallible;
-        type Signer = ed25519_dalek::SigningKey;
-        type Hasher = sha2::Sha256;
-
-        type Signature = ed25519_dalek::Signature;
-        type Verifier = ed25519_dalek::VerifyingKey;
-
-        type IssuerPayloadClaims = T;
-        type IssuerProtectedClaims = NoClaims;
-        type IssuerUnprotectedClaims = NoClaims;
-        type KbtPayloadClaims = U;
-        type KbtProtectedClaims = NoClaims;
-        type KbtUnprotectedClaims = NoClaims;
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self {
-                verifying_key: signing_key.verifying_key(),
-                signing_key,
-                _marker: Default::default(),
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-            coset::iana::Algorithm::EdDSA
-        }
-
-        fn verifier(&self) -> &Self::Verifier {
-            &self.verifying_key
-        }
-    }
-}
-
 #[cfg(test)]
 mod snapshot {
     use super::*;
@@ -713,9 +664,8 @@ mod snapshot {
         Issuer, Presentation, TimeVerification,
         holder::claims::{CustomTokenClaims, CustomTokenClaimsAllRedacted},
         issuer::snapshot::issuer_params,
-        test_utils::Ed25519Holder,
         time::TimeArg,
-        vendor::Ed25519Issuer,
+        vendor::{Ed25519Holder, Ed25519Issuer},
     };
     use cose_key::keyset::CoseKeySet;
     use insta::*;
@@ -739,7 +689,7 @@ mod snapshot {
         let issuer_params = issuer_params::<CustomTokenClaimsAllRedacted>(Some(payload), &holder_confirmation_key);
         let sd_cwt = issuer.issue_raw_cwt(&mut rng, issuer_params.clone()).unwrap();
 
-        let holder = Ed25519Holder::<CustomTokenClaimsAllRedacted, _>::new(holder_signing_key);
+        let holder = Ed25519Holder::<CustomTokenClaimsAllRedacted>::new(holder_signing_key);
 
         let sd_cwt_verified = holder.verify_sd_cwt(&sd_cwt, Default::default(), &cks).unwrap();
         let params = holder_params(Presentation::Full);
@@ -783,7 +733,7 @@ mod backward {
         holder::snapshot::holder_params,
         issuer::claims::{FullClaims, FullClaimsAllRedacted, FullClaimsNoRedaction},
         snapshots::SdCwtSnapshots,
-        test_utils::Ed25519Holder,
+        vendor::Ed25519Holder,
     };
     use cose_key::keyset::CoseKeySet;
     use strum::IntoEnumIterator as _;
@@ -843,7 +793,7 @@ mod backward {
 
         fn present_and_verify<T: Select>(sd_cwt: &[u8]) -> anyhow::Result<()> {
             let (cks, holder_signing_key) = keys()?;
-            let holder = Ed25519Holder::<T, NoClaims>::new(holder_signing_key);
+            let holder = Ed25519Holder::<T>::new(holder_signing_key);
             for presentation in [Presentation::Full, Presentation::None] {
                 let sd_cwt_verified = holder.verify_sd_cwt(sd_cwt, Default::default(), &cks)?;
                 let sd_kbt = holder.new_presentation_raw(sd_cwt_verified, holder_params(presentation))?;
@@ -883,7 +833,7 @@ mod backward {
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rng);
         let cks = CoseKeySet::builder().with(&issuer_signing_key.verifying_key())?.build();
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rng);
-        let holder = Ed25519Holder::<T, NoClaims>::new(holder_signing_key);
+        let holder = Ed25519Holder::<T>::new(holder_signing_key);
         let sd_cwt_verified = holder.verify_sd_cwt(sd_cwt, Default::default(), &cks)?;
         let params = holder_params(Presentation::Full);
         holder.new_presentation_raw(sd_cwt_verified, params)?;

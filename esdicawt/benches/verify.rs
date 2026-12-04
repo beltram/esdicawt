@@ -181,7 +181,7 @@ fn issuer_params<'a, H: SdHasher>(nb_claims: &usize, holder: &Ed25519Holder<VarS
         artificial_time: None,
         leeway: Default::default(),
         key_location: "",
-        holder_confirmation_key: (&holder.verifying_key).try_into().unwrap(),
+        holder_confirmation_key: holder.verifier().try_into().unwrap(),
         status: StatusParams {
             status_list_bit_index: 0,
             uri: "https://example.com/statuslists/1".parse().unwrap(),

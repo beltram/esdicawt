@@ -9,54 +9,14 @@ use rng::*;
 use esdicawt::{
     Holder, HolderParams, Issuer, IssuerParams, Presentation, TimeArg,
     cose_key::keyset::CoseKeySet,
-    spec::{EsdicawtSpecError, NoClaims, Select, reexports::coset::iana::Algorithm},
+    spec::{NoClaims, Select},
 };
 use pkcs8::DecodePrivateKey;
 
 /// the test vectors use SHA-256 for the Salted Disclosed Claims even though they are signed with ES384
 pub type P384Issuer<T> = esdicawt::vendor::P384Issuer<T, sha2::Sha256>;
 
-pub struct P256Holder<T: Select> {
-    signing_key: p256::ecdsa::SigningKey,
-    verifying_key: p256::ecdsa::VerifyingKey,
-    _marker: core::marker::PhantomData<T>,
-}
-
-impl<T: Select> Holder for P256Holder<T> {
-    type Error = EsdicawtSpecError;
-    type Hasher = sha2::Sha256;
-    type Signer = p256::ecdsa::SigningKey;
-
-    type Signature = p256::ecdsa::Signature;
-    type Verifier = p256::ecdsa::VerifyingKey;
-
-    type IssuerPayloadClaims = T;
-    type IssuerProtectedClaims = NoClaims;
-    type IssuerUnprotectedClaims = NoClaims;
-    type KbtProtectedClaims = NoClaims;
-    type KbtUnprotectedClaims = NoClaims;
-    type KbtPayloadClaims = NoClaims;
-
-    fn cwt_algorithm(&self) -> Algorithm {
-        Algorithm::ES256
-    }
-
-    fn new(signing_key: Self::Signer) -> Self {
-        Self {
-            verifying_key: *signing_key.as_ref(),
-            signing_key,
-            _marker: Default::default(),
-        }
-    }
-
-    fn signer(&self) -> &Self::Signer {
-        &self.signing_key
-    }
-
-    fn verifier(&self) -> &Self::Verifier {
-        &self.verifying_key
-    }
-}
+pub use esdicawt::vendor::P256Holder;
 
 #[test]
 fn normal_test_vectors() {

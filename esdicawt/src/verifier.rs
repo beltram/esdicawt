@@ -657,8 +657,7 @@ mod tests {
         CwtTimeError, HolderParams, Issuer, IssuerParams, Presentation, SdCwtVerifierError, StatusParams, TimeArg, Verifier, VerifierParams, elapsed_since_epoch,
         holder::Holder,
         spec::{CustomClaims, CwtAny, NoClaims, Select, decoy, sd, verified::KbtCwtVerified},
-        test_utils::Ed25519Holder,
-        vendor::Ed25519Issuer,
+        vendor::{Ed25519Holder, Ed25519Issuer},
         verifier::{VerifierWithStatus, error::SdCwtStatusVerifierError, test_utils::HybridVerifier},
     };
     use ciborium::{Value, cbor};
@@ -976,7 +975,7 @@ mod tests {
             let issuer_params = default_issuer_params(Some(payload), &holder_signing_key);
             let sd_cwt = Ed25519Issuer::<_>::new(issuer_signing_key.clone()).issue_cwt(&mut rand::rng(), issuer_params).unwrap();
             // a Holder would refuse it, so its validation is skipped
-            let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+            let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
             holder.new_presentation(sd_cwt.into(), default_holder_params()).unwrap().to_cbor_bytes().unwrap()
         };
 
@@ -1230,7 +1229,7 @@ mod tests {
         let issuer_params = default_issuer_params(Some(payload), &holder_signing_key);
 
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params.clone()).unwrap().to_cbor_bytes().unwrap();
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
         let cks = CoseKeySet::builder().with_signing_key(&issuer_signing_key).unwrap().build();
         let mut sd_cwt = holder.verify_sd_cwt(&sd_cwt, Default::default(), &cks).unwrap();
 
@@ -1558,7 +1557,7 @@ mod tests {
             issuer_params.with_not_before = false;
             let sd_cwt = Ed25519Issuer::<_>::new(issuer_signing_key).issue_cwt(&mut rand::rng(), issuer_params).unwrap();
 
-            let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key);
+            let holder = Ed25519Holder::<Value>::new(holder_signing_key);
             let leeway = core::time::Duration::from_secs(10);
             let validation_params = crate::HolderValidationParams { leeway, ..Default::default() };
             let sd_cwt = holder.verify_sd_cwt(&sd_cwt.to_cbor_bytes().unwrap(), validation_params, &cks).unwrap();
@@ -1648,7 +1647,7 @@ mod tests {
         let issuer = Ed25519Issuer::<_>::new(issuer_signing_key.clone());
 
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap();
-        let holder = Ed25519Holder::<Value, U>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value, sha2::Sha256, U>::new(holder_signing_key.clone());
         let cks = CoseKeySet::builder().with_signing_key(&issuer_signing_key).unwrap().build();
         let sd_cwt = holder.verify_sd_cwt(&sd_cwt, Default::default(), &cks).unwrap();
         let sd_kbt = holder.new_presentation(sd_cwt, holder_params).unwrap();

@@ -145,14 +145,13 @@ mod tests {
         issuer::Issuer,
         signature_verifier::SignatureVerifierError,
         spec::{
-            CwtAny, EsdicawtSpecError, NoClaims, Salt, SdCwtClaim,
+            CwtAny, EsdicawtSpecError, Salt, SdCwtClaim,
             blinded_claims::{Decoy, SaltedElement, SaltedEntry},
             decoy,
             issuance::SdCwtIssued,
             sd,
         },
-        test_utils::Ed25519Holder,
-        vendor::Ed25519Issuer,
+        vendor::{Ed25519Holder, Ed25519Issuer},
     };
     use ciborium::{Value, cbor};
     use cose_key::keyset::CoseKeySet;
@@ -166,7 +165,7 @@ mod tests {
         let issuer_verifying_key = CoseKeySet::builder().with(&issuer_signing_key.verifying_key()).unwrap().build();
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         let verify = |payload: Value| {
             let issuer_params = default_issuer_params(&holder_signing_key, Some(payload));
@@ -198,7 +197,7 @@ mod tests {
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
 
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         // a redacted 'sub' in a nested mapping is not the subject
         let payload = cbor!({ "nested" => { crate::spec::sd!(crate::spec::CWT_CLAIM_SUBJECT) => "sub-x" } }).unwrap();
@@ -225,7 +224,7 @@ mod tests {
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
 
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         let mut issuer_params = default_issuer_params(&holder_signing_key, None);
         issuer_params.issuer = "iss-a";
@@ -289,7 +288,7 @@ mod tests {
         holder.verify_sd_cwt(&sd_cwt, validation_params.clone(), &issuer_verifying_key).unwrap();
 
         // === verifying key mismatch
-        let holder_bis = Ed25519Holder::<Value, NoClaims>::new(ed25519_dalek::SigningKey::generate(&mut rand::rng()));
+        let holder_bis = Ed25519Holder::<Value>::new(ed25519_dalek::SigningKey::generate(&mut rand::rng()));
         std::assert_matches!(
             holder_bis.verify_sd_cwt(&sd_cwt, validation_params.clone(), &issuer_verifying_key),
             Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::VerifyingKeyMismatch))
@@ -303,7 +302,7 @@ mod tests {
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
 
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         let payload = cbor!({
             sd!(42) => "a",
@@ -424,7 +423,7 @@ mod tests {
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
 
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         let payload = cbor!({ sd!(42) => "a", 43 => [decoy!(1)], decoy!(2) => null }).unwrap();
         let issuer_params = default_issuer_params(&holder_signing_key, Some(payload));
@@ -459,7 +458,7 @@ mod tests {
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
 
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         let payload = cbor!({sd!(42) => "a"}).unwrap();
 
@@ -486,7 +485,7 @@ mod tests {
         let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
 
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
-        let holder = Ed25519Holder::<Value, NoClaims>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
 
         let issuer_params = default_issuer_params(&holder_signing_key, None);
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params.clone()).unwrap().to_cbor_bytes().unwrap();

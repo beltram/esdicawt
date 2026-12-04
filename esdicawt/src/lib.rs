@@ -44,11 +44,6 @@ pub(crate) mod time;
 pub mod vendor;
 mod verifier;
 
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    pub use crate::holder::test_utils::*;
-}
-
 /// Hasher of the Salted Disclosed Claims for the 'sd_alg' of an SD-CWT, among the ones enabled by the features
 #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
 pub(crate) fn default_digest(sd_hash_alg: spec::SdHashAlg) -> Option<std::rc::Rc<dyn digest::DynDigest>> {
