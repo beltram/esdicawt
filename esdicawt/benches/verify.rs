@@ -2,12 +2,13 @@ use crate::crypto::ed25519::{Ed25519Holder, Ed25519Issuer, Ed25519Verifier};
 use ciborium::{Value, value::Error};
 use cose_key::keyset::CoseKeySet;
 use criterion::{BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main, measurement::WallTime};
-use esdicawt::vendor::SdHasher;
 use esdicawt::{
     Holder, HolderParams, Issuer, IssuerParams, SdCwtVerified, ShallowVerifierParams, StatusParams, Verifier, VerifierParams,
     spec::{CwtAny, Select, SelectExt},
+    vendor::{P521Issuer, SdHasher},
 };
 use itertools::Itertools;
+use p521::elliptic_curve::Generate as _;
 use std::{collections::HashMap, hint::black_box};
 
 #[path = "../tests/crypto.rs"]
@@ -20,8 +21,25 @@ fn issue_bench(c: &mut Criterion) {
         // bench_issuer::<sha2::Sha384>(&mut group, "SHA-384", i);
         // bench_issuer::<sha2::Sha512>(&mut group, "SHA-512", i);
         // bench_issuer::<blake3::Hasher>(&mut group, "Blake3", i);
+        // P-521 only has an issuer bench: cose-key cannot represent P-521 keys yet, so its SD-CWTs cannot be verified
+        bench_p521_issuer(&mut group, "P-521 SHA-512", i);
     }
     group.finish();
+}
+
+fn bench_p521_issuer(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
+    let mut rng = rand::rng();
+    let issuer = P521Issuer::<VarSizePayload>::new(p521::ecdsa::SigningKey::generate_from_rng(&mut rng));
+    // the holder's key only ends up in the 'cnf' claim, its algorithm is irrelevant to the issuance
+    let holder = Ed25519Holder::<VarSizePayload, sha2::Sha512>::new(ed25519_dalek::SigningKey::generate(&mut rng));
+    let params = issuer_params(&i, &holder);
+    group.bench_with_input(BenchmarkId::new(name, i), &params, |b, params| {
+        b.iter_batched(
+            || params.clone(),
+            |params| black_box(&issuer).issue_cwt(black_box(&mut rng), params).unwrap(),
+            BatchSize::LargeInput,
+        )
+    });
 }
 
 fn bench_issuer<H: SdHasher>(group: &mut BenchmarkGroup<WallTime>, name: &str, i: usize) {
@@ -143,7 +161,12 @@ fn issuer<H: SdHasher>(
     let issuer = Ed25519Issuer::<VarSizePayload, H>::new(ed25519_dalek::SigningKey::generate(&mut rng));
     let cks = CoseKeySet::builder().with_signing_key(issuer.signer()).unwrap().build();
     let holder = Ed25519Holder::<VarSizePayload, H>::new(ed25519_dalek::SigningKey::generate(&mut rng));
-    let issuer_params = IssuerParams {
+    let issuer_params = issuer_params(nb_claims, &holder);
+    (rng, issuer, issuer_params, cks, holder)
+}
+
+fn issuer_params<'a, H: SdHasher>(nb_claims: &usize, holder: &Ed25519Holder<VarSizePayload, H>) -> IssuerParams<'a, VarSizePayload> {
+    IssuerParams {
         protected_claims: None,
         unprotected_claims: None,
         payload: Some(VarSizePayload::new(*nb_claims)),
@@ -163,8 +186,7 @@ fn issuer<H: SdHasher>(
             status_list_bit_index: 0,
             uri: "https://example.com/statuslists/1".parse().unwrap(),
         },
-    };
-    (rng, issuer, issuer_params, cks, holder)
+    }
 }
 
 fn holder<H: SdHasher>(nb_claims: &usize) -> (Ed25519Holder<VarSizePayload, H>, SdCwtVerified<VarSizePayload, H>, CoseKeySet) {

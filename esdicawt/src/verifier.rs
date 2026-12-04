@@ -32,12 +32,12 @@ pub trait Verifier {
     type KbtProtectedClaims: CustomClaims;
     type KbtUnprotectedClaims: CustomClaims;
 
-    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384"))]
+    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtVerifierError<Self::Error>> {
         crate::default_digest(sd_hash_alg).ok_or(SdCwtVerifierError::HasherNotFound(sd_hash_alg))
     }
 
-    #[cfg(not(any(feature = "ed25519", feature = "p256", feature = "p384")))]
+    #[cfg(not(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521")))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtVerifierError<Self::Error>>;
 
     /// Only verify the signatures and the time claims without trying to rebuild the whole ClaimSet which

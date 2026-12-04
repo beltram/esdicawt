@@ -27,6 +27,7 @@ signature = "3.0"
 ed25519-dalek = "3.0"
 p256 = "0.14"
 p384 = "0.14"
+p521 = "0.14"
 digest = { version = "0.11", features = ["alloc"] }
 sha2 = "0.11"
 pkcs8 = "0.11"

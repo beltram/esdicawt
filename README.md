@@ -43,7 +43,7 @@ Examples below are against version `0.13.2`.
 
 ## Features
 
-There is no default feature: enable at least one cipher suite (`ed25519`, `p256`, `p384`), otherwise you must implement `Verifier::digest` yourself. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (reference `Issuer`/`Holder` used below).
+There is no default feature: enable at least one cipher suite (`ed25519`, `p256`, `p384`, `p521`), otherwise you must implement `Verifier::digest` yourself. Each one also brings its ready-made `Issuer` in `esdicawt::vendor`. `p521` is issuance only for now: `cose-key` cannot represent P-521 keys, so those signatures cannot be verified. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (reference `Holder` used below).
 
 ```toml
 [dependencies]
@@ -238,7 +238,7 @@ A disclosure is a `bstr`-wrapped `[salt, value]` (array element) or `[salt, valu
 
 ```rust,ignore
 use esdicawt::{Issuer, IssuerParams, StatusParams, spec::CwtAny};
-use esdicawt::test_utils::Ed25519Issuer; // feature = "test-utils"
+use esdicawt::vendor::Ed25519Issuer; // feature = "ed25519"
 
 let issuer = Ed25519Issuer::<Inspection>::new(issuer_signing_key);
 
@@ -397,7 +397,7 @@ On the Issuer/Holder side a query resolves redacted claims through the disclosur
 
 ## Implementing the roles
 
-No production `Issuer`/`Holder`/`Verifier` ships with the crate — you implement the traits for your key types. Mostly associated types:
+Ready-made issuers ship in `esdicawt::vendor` (`Ed25519Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, generic over the payload claims and the `sd_alg` hasher); for any other signer, and for `Holder`/`Verifier`, you implement the traits for your key types. Mostly associated types:
 
 ```rust,ignore
 use esdicawt::{Verifier, spec::{CustomClaims, NoClaims, Select}};
@@ -419,7 +419,7 @@ impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
 }
 ```
 
-That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `cwt_algorithm`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`, `cwt_algorithm`. Ed25519 and P-256 impls are behind `feature = "test-utils"` and in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
+That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `cwt_algorithm`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`, `cwt_algorithm`. Holder and Verifier impls for Ed25519 and P-256 are behind `feature = "test-utils"` and in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
 
 ## Draft conformance
 
