@@ -1,13 +1,12 @@
 use crate::{
     IssueArgs,
-    keys::{AnySignature, AnySigningKey},
+    keys::AnySigningKey,
     token::{Sign1, decode, label_is, read_stdin, unsupported, write_stdout},
 };
 use ciborium::Value;
 use esdicawt::{
     Issuer, IssuerParams, Subject, TimeArg,
     cose_key::confirmation::KeyConfirmation,
-    coset,
     spec::{CWT_CLAIM_AUDIENCE, CWT_CLAIM_CNONCE, CWT_CLAIM_CTI, CWT_CLAIM_EXPIRES_AT, CWT_CLAIM_ISSUED_AT, CWT_CLAIM_ISSUER, CWT_CLAIM_KEY_CONFIRMATION, CWT_CLAIM_NOT_BEFORE},
     spec::{CWT_CLAIM_SUBJECT, EsdicawtSpecError, NoClaims, SdHashAlg, TO_BE_DECOY_TAG, TO_BE_REDACTED_TAG},
 };
@@ -358,7 +357,6 @@ impl Issuer for CliIssuer {
     type Error = EsdicawtSpecError;
     type Hasher = sha2::Sha256;
     type Signer = AnySigningKey;
-    type Signature = AnySignature;
 
     type ProtectedClaims = NoClaims;
     type UnprotectedClaims = NoClaims;
@@ -370,10 +368,6 @@ impl Issuer for CliIssuer {
 
     fn signer(&self) -> &Self::Signer {
         &self.signing_key
-    }
-
-    fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-        self.signing_key.algorithm()
     }
 
     fn hash_algorithm(&self) -> SdHashAlg {

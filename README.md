@@ -43,7 +43,7 @@ Examples below are against version `0.13.2`.
 
 ## Features
 
-There is no default feature: enable at least one cipher suite (`ed25519`, `p256`, `p384`, `p521`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer` and `Holder` in `esdicawt::vendor`. `p521` is issuance only for now (no `Holder`): `cose-key` cannot represent P-521 keys, so those signatures cannot be verified. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
+There is no default feature: enable at least one cipher suite (`ed25519`, `p256`, `p384`, `p521`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer` and `Holder` in `esdicawt::vendor`. With `p521`, SD-CWTs signed by a P-521 issuer cannot be verified yet, since `cose-key` cannot put P-521 keys in a `CoseKeySet`; a P-521 holder is fully supported through `vendor::P521VerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
 
 ```toml
 [dependencies]
@@ -397,7 +397,9 @@ On the Issuer/Holder side a query resolves redacted claims through the disclosur
 
 ## Implementing the roles
 
-Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and `Ed25519Holder`, `P256Holder`, `P384Holder`, generic over the SD-CWT payload claims, the hasher and the SD-KBT payload claims (`<P, H, KP, ...>`). For any other signer, and for `Verifier`, you implement the traits for your key types. Mostly associated types:
+Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and `Ed25519Holder`, `P256Holder`, `P384Holder`, `P521Holder`, generic over the SD-CWT payload claims, the hasher and the SD-KBT payload claims (`<P, H, KP, ...>`). For any other signer, and for `Verifier`, you implement the traits for your key types.
+
+Keys are bound to their COSE encoding by two traits: `CoseSigner` (the signature type and the 'alg' of the tokens it signs) and `CoseVerifier` (the signature type it checks). `vendor` implements them for the RustCrypto keys of the enabled features; a key of your own needs them before it can be an `Issuer`/`Holder` signer or a `Verifier`'s `HolderVerifier`. The rest is mostly associated types:
 
 ```rust,ignore
 use esdicawt::{Verifier, spec::{CustomClaims, NoClaims, Select}};
@@ -408,7 +410,6 @@ pub struct Ed25519Verifier<T: Select, U: CustomClaims = NoClaims> {
 
 impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
     type Error = std::convert::Infallible;
-    type HolderSignature = ed25519_dalek::Signature;
     type HolderVerifier = ed25519_dalek::VerifyingKey;
     type IssuerProtectedClaims = NoClaims;
     type IssuerUnprotectedClaims = NoClaims;
@@ -419,7 +420,7 @@ impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
 }
 ```
 
-That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `cwt_algorithm`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`, `cwt_algorithm`. An Ed25519 `Verifier` is in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
+That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`. An Ed25519 `Verifier` is in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
 
 ## Draft conformance
 

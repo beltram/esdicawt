@@ -20,7 +20,6 @@ pub mod ed25519 {
 
     impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
         type Error = std::convert::Infallible;
-        type HolderSignature = ed25519_dalek::Signature;
         type HolderVerifier = ed25519_dalek::VerifyingKey;
         type IssuerProtectedClaims = NoClaims;
         type IssuerUnprotectedClaims = NoClaims;

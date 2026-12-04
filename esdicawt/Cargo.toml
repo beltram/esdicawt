@@ -12,7 +12,7 @@ pem = ["dep:pkcs8", "pkcs8?/pem", "cose-key/pem"]
 ed25519 = ["dep:ed25519-dalek", "cose-key/ed25519", "dep:sha2"]
 p256 = ["dep:p256", "cose-key/p256", "dep:sha2"]
 p384 = ["dep:p384", "cose-key/p384", "dep:sha2"]
-# only issuance: cose-key cannot represent P-521 keys yet, so P-521 signatures cannot be verified
+# cose-key has no P-521 support: holder keys go through vendor::P521VerifyingKey, issuer keys cannot be put in a CoseKeySet yet
 p521 = ["dep:p521", "dep:sha2"]
 test-utils = ["esdicawt-spec/test-utils", "ed25519", "p256", "p384", "dep:sha2", "cose-key/ed25519", "cose-key/p256", "cose-key/p384", "status"]
 status = ["dep:status-list", "dep:url", "esdicawt-spec/status"]
