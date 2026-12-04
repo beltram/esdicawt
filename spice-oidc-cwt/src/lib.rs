@@ -856,51 +856,8 @@ mod tests {
 #[cfg(test)]
 mod ed25519 {
     use crate::SpiceOidcClaims;
-    use esdicawt::{
-        Holder,
-        spec::{NoClaims, reexports::coset},
-    };
 
     pub type Ed25519Issuer = esdicawt::vendor::Ed25519Issuer<SpiceOidcClaims>;
 
-    pub struct Ed25519Holder {
-        signing_key: ed25519_dalek::SigningKey,
-        verifying_key: ed25519_dalek::VerifyingKey,
-    }
-
-    impl Holder for Ed25519Holder {
-        type Error = std::convert::Infallible;
-        type Signer = ed25519_dalek::SigningKey;
-
-        type Signature = ed25519_dalek::Signature;
-        type Verifier = ed25519_dalek::VerifyingKey;
-
-        type Hasher = sha2::Sha256;
-        type IssuerProtectedClaims = NoClaims;
-        type IssuerUnprotectedClaims = NoClaims;
-        type IssuerPayloadClaims = SpiceOidcClaims;
-        type KbtUnprotectedClaims = NoClaims;
-        type KbtProtectedClaims = NoClaims;
-
-        type KbtPayloadClaims = NoClaims;
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self {
-                verifying_key: signing_key.verifying_key(),
-                signing_key,
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn cwt_algorithm(&self) -> coset::iana::Algorithm {
-            coset::iana::Algorithm::EdDSA
-        }
-
-        fn verifier(&self) -> &Self::Verifier {
-            &self.verifying_key
-        }
-    }
+    pub type Ed25519Holder = esdicawt::vendor::Ed25519Holder<SpiceOidcClaims>;
 }

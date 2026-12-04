@@ -106,8 +106,7 @@ mod tests {
     use crate::{
         Holder, HolderParams, Issuer, IssuerParams, Presentation, StatusParams, Verifier,
         spec::{CustomClaims, NoClaims, SdCwtClaim, Select, SelectExt, issuance::SdCwtIssued, key_binding::KbtCwt, sd, verified::KbtCwtVerified},
-        test_utils::Ed25519Holder,
-        vendor::Ed25519Issuer,
+        vendor::{Ed25519Holder, Ed25519Issuer},
     };
     use ciborium::cbor;
     use cose_key::keyset::CoseKeySet;
@@ -277,7 +276,7 @@ mod tests {
     }
 
     fn present_sd_kbt<T: Select>(sd_cwt: &[u8], holder_signing_key: ed25519_dalek::SigningKey, issuer_verifying_key: ed25519_dalek::VerifyingKey) -> KbtCwt<T, sha2::Sha256> {
-        let holder = Ed25519Holder::new(holder_signing_key);
+        let holder = Ed25519Holder::<_>::new(holder_signing_key);
 
         let holder_params = HolderParams {
             presentation: Presentation::Full,

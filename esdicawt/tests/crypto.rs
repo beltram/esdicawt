@@ -1,53 +1,11 @@
 use esdicawt::{
-    Holder, Verifier,
-    spec::{CustomClaims, EsdicawtSpecError, NoClaims, Select, reexports::coset::iana::Algorithm},
+    Verifier,
+    spec::{CustomClaims, NoClaims, Select},
 };
 
 pub mod ed25519 {
     use super::*;
-    pub use esdicawt::vendor::Ed25519Issuer;
-
-    pub struct Ed25519Holder<T: Select, H: digest::Digest + Clone> {
-        signing_key: ed25519_dalek::SigningKey,
-        pub verifying_key: ed25519_dalek::VerifyingKey,
-        _marker: core::marker::PhantomData<(T, H)>,
-    }
-
-    impl<T: Select, H: digest::Digest + Clone> Holder for Ed25519Holder<T, H> {
-        type Error = EsdicawtSpecError;
-        type Hasher = H;
-        type Signer = ed25519_dalek::SigningKey;
-
-        type Signature = ed25519_dalek::Signature;
-        type Verifier = ed25519_dalek::VerifyingKey;
-
-        type IssuerPayloadClaims = T;
-        type IssuerProtectedClaims = NoClaims;
-        type IssuerUnprotectedClaims = NoClaims;
-        type KbtProtectedClaims = NoClaims;
-        type KbtUnprotectedClaims = NoClaims;
-        type KbtPayloadClaims = NoClaims;
-
-        fn cwt_algorithm(&self) -> Algorithm {
-            Algorithm::EdDSA
-        }
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self {
-                verifying_key: *signing_key.as_ref(),
-                signing_key,
-                _marker: Default::default(),
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn verifier(&self) -> &Self::Verifier {
-            &self.verifying_key
-        }
-    }
+    pub use esdicawt::vendor::{Ed25519Holder, Ed25519Issuer};
 
     pub struct Ed25519Verifier<T: Select, U: CustomClaims = NoClaims> {
         pub _marker: core::marker::PhantomData<(T, U)>,
@@ -70,52 +28,5 @@ pub mod ed25519 {
         type KbtPayloadClaims = U;
         type KbtProtectedClaims = NoClaims;
         type KbtUnprotectedClaims = NoClaims;
-    }
-}
-
-pub mod es_256 {
-    use super::*;
-
-    #[allow(dead_code)]
-    pub struct P256Holder<T: Select> {
-        signing_key: p256::ecdsa::SigningKey,
-        verifying_key: p256::ecdsa::VerifyingKey,
-        _marker: core::marker::PhantomData<T>,
-    }
-
-    impl<T: Select> Holder for P256Holder<T> {
-        type Error = EsdicawtSpecError;
-        type Hasher = sha2::Sha256;
-        type Signer = p256::ecdsa::SigningKey;
-
-        type Signature = p256::ecdsa::Signature;
-        type Verifier = p256::ecdsa::VerifyingKey;
-
-        type IssuerPayloadClaims = T;
-        type IssuerProtectedClaims = NoClaims;
-        type IssuerUnprotectedClaims = NoClaims;
-        type KbtProtectedClaims = NoClaims;
-        type KbtUnprotectedClaims = NoClaims;
-        type KbtPayloadClaims = NoClaims;
-
-        fn cwt_algorithm(&self) -> Algorithm {
-            Algorithm::ES256
-        }
-
-        fn new(signing_key: Self::Signer) -> Self {
-            Self {
-                verifying_key: *signing_key.as_ref(),
-                signing_key,
-                _marker: Default::default(),
-            }
-        }
-
-        fn signer(&self) -> &Self::Signer {
-            &self.signing_key
-        }
-
-        fn verifier(&self) -> &Self::Verifier {
-            &self.verifying_key
-        }
     }
 }
