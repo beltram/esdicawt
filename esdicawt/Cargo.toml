@@ -8,12 +8,15 @@ include = ["/src", "README.md", "../README.md"]
 
 [features]
 default = []
-pem = ["dep:pkcs8", "pkcs8?/pem", "cose-key/pem"]
+pem = ["dep:pkcs8", "pkcs8?/pem", "cose-key/pem", "ed448-goldilocks?/pkcs8", "p521?/pem", "ml-dsa?/pkcs8"]
 ed25519 = ["dep:ed25519-dalek", "cose-key/ed25519", "dep:sha2"]
 p256 = ["dep:p256", "cose-key/p256", "dep:sha2"]
 p384 = ["dep:p384", "cose-key/p384", "dep:sha2"]
-# cose-key has no P-521 support: holder keys go through vendor::P521VerifyingKey, issuer keys cannot be put in a CoseKeySet yet
-p521 = ["dep:p521", "dep:sha2"]
+ed448 = ["dep:ed448-goldilocks", "cose-key/ed448", "dep:sha2"]
+p521 = ["dep:p521", "cose-key/p521", "dep:sha2"]
+ml-dsa-44 = ["dep:ml-dsa", "cose-key/ml-dsa-44", "dep:sha2"]
+ml-dsa-65 = ["dep:ml-dsa", "cose-key/ml-dsa-65", "dep:sha2"]
+ml-dsa-87 = ["dep:ml-dsa", "cose-key/ml-dsa-87", "dep:sha2"]
 test-utils = ["esdicawt-spec/test-utils", "ed25519", "p256", "p384", "dep:sha2", "cose-key/ed25519", "cose-key/p256", "cose-key/p384", "status"]
 status = ["dep:status-list", "dep:url", "esdicawt-spec/status"]
 backward = ["esdicawt-spec/backward"]
@@ -42,12 +45,14 @@ ed25519-dalek = { optional = true, workspace = true, features = ["rand_core", "p
 p256 = { optional = true, workspace = true }
 p384 = { optional = true, workspace = true }
 p521 = { optional = true, workspace = true }
+ed448-goldilocks = { optional = true, workspace = true, features = ["signing", "alloc"] }
+ml-dsa = { optional = true, workspace = true, features = ["alloc"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 js-sys = "0.3"
 
 [dev-dependencies]
-esdicawt = { workspace = true, features = ["pem", "test-utils", "test-vectors", "ed25519", "p256", "p384", "p521", "status"] }
+esdicawt = { workspace = true, features = ["pem", "test-utils", "test-vectors", "ed25519", "p256", "p384", "p521", "ed448", "ml-dsa-44", "ml-dsa-65", "ml-dsa-87", "status"] }
 serde = { workspace = true, features = ["derive"] }
 rand.workspace = true
 sha2.workspace = true
@@ -63,6 +68,8 @@ strum.workspace = true
 strum_macros.workspace = true
 anyhow.workspace = true
 itertools = "0.15"
+ml-dsa = { workspace = true, features = ["alloc", "rand_core"] }
+ed448-goldilocks = { workspace = true, features = ["signing", "alloc"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 criterion = "0.8"

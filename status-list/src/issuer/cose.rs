@@ -4,7 +4,7 @@ use crate::{
 };
 use ciborium::Value;
 use coset::{CborSerializable, TaggedCborSerializable, iana::CwtClaimName};
-use signature::{Keypair, SignatureEncoding, Signer};
+use signature::{SignatureEncoding, Signer};
 
 pub mod codec;
 pub mod model;
@@ -17,7 +17,7 @@ pub trait StatusListIssuer {
     type StatusListIssuerHasher: digest::Digest + Clone;
     type StatusListIssuerSignature: SignatureEncoding;
 
-    type StatusListIssuerSigner: Signer<Self::StatusListIssuerSignature> + Keypair;
+    type StatusListIssuerSigner: Signer<Self::StatusListIssuerSignature>;
 
     fn status_list_token_signer(&self) -> &Self::StatusListIssuerSigner;
 

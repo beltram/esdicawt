@@ -28,29 +28,36 @@ pub fn validate_signature(
     #[allow(unused_variables)] signature: &[u8],
     cks: &cose_key::keyset::CoseKeySet,
 ) -> Result<(), SignatureVerifierError> {
+    /// Decodes the signature and the key in their RustCrypto types, then verifies the signature
+    #[allow(unused_macros)]
+    macro_rules! verify {
+        ($key:expr, $verifier:ty, $signature:ty) => {{
+            use signature::Verifier as _;
+            let signature = <$signature>::try_from(signature)?;
+            let verifier = <$verifier>::try_from($key)?;
+            return Ok(verifier.verify(tbs, &signature)?);
+        }};
+    }
+
     for key in cks.find_keys(alg) {
-        match key.crv() {
+        match (alg, key.crv()) {
             #[cfg(feature = "ed25519")]
-            Some(iana::EllipticCurve::Ed25519) => {
-                use signature::Verifier as _;
-                let signature = ed25519_dalek::Signature::from_slice(signature)?;
-                let verifier = ed25519_dalek::VerifyingKey::try_from(key)?;
-                return Ok(verifier.verify(tbs, &signature)?);
-            }
+            (iana::Algorithm::EdDSA, Some(iana::EllipticCurve::Ed25519)) => verify!(key, ed25519_dalek::VerifyingKey, ed25519_dalek::Signature),
+            #[cfg(feature = "ed448")]
+            (iana::Algorithm::EdDSA, Some(iana::EllipticCurve::Ed448)) => verify!(key, ed448_goldilocks::VerifyingKey, ed448_goldilocks::Signature),
             #[cfg(feature = "p256")]
-            Some(iana::EllipticCurve::P_256) => {
-                use signature::Verifier as _;
-                let signature = p256::ecdsa::Signature::from_slice(signature)?;
-                let verifier = p256::ecdsa::VerifyingKey::try_from(key)?;
-                return Ok(verifier.verify(tbs, &signature)?);
-            }
+            (iana::Algorithm::ES256, Some(iana::EllipticCurve::P_256)) => verify!(key, p256::ecdsa::VerifyingKey, p256::ecdsa::Signature),
             #[cfg(feature = "p384")]
-            Some(iana::EllipticCurve::P_384) => {
-                use signature::Verifier as _;
-                let signature = p384::ecdsa::Signature::from_slice(signature)?;
-                let verifier = p384::ecdsa::VerifyingKey::try_from(key)?;
-                return Ok(verifier.verify(tbs, &signature)?);
-            }
+            (iana::Algorithm::ES384, Some(iana::EllipticCurve::P_384)) => verify!(key, p384::ecdsa::VerifyingKey, p384::ecdsa::Signature),
+            #[cfg(feature = "p521")]
+            (iana::Algorithm::ES512, Some(iana::EllipticCurve::P_521)) => verify!(key, p521::ecdsa::VerifyingKey, p521::ecdsa::Signature),
+            // ML-DSA keys have no curve, their algorithm says it all
+            #[cfg(feature = "ml-dsa-44")]
+            (iana::Algorithm::ML_DSA_44, None) => verify!(key, ml_dsa::VerifyingKey<ml_dsa::MlDsa44>, ml_dsa::Signature<ml_dsa::MlDsa44>),
+            #[cfg(feature = "ml-dsa-65")]
+            (iana::Algorithm::ML_DSA_65, None) => verify!(key, ml_dsa::VerifyingKey<ml_dsa::MlDsa65>, ml_dsa::Signature<ml_dsa::MlDsa65>),
+            #[cfg(feature = "ml-dsa-87")]
+            (iana::Algorithm::ML_DSA_87, None) => verify!(key, ml_dsa::VerifyingKey<ml_dsa::MlDsa87>, ml_dsa::Signature<ml_dsa::MlDsa87>),
             _ => {}
         }
     }

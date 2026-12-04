@@ -29,7 +29,16 @@ pub fn query_encoded(salted_array: &mut SaltedArrayHashing, payload: &Value, que
 
 /// The hasher of the 'sd_alg' of a SD-CWT among the ones enabled by the features, otherwise the token's `Hasher`
 fn sd_alg_hasher<H: digest::Digest + digest::FixedOutputReset + Clone + 'static>(sd_alg: crate::spec::SdHashAlg) -> Rc<dyn digest::DynDigest> {
-    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
+    #[cfg(any(
+        feature = "ed25519",
+        feature = "ed448",
+        feature = "p256",
+        feature = "p384",
+        feature = "p521",
+        feature = "ml-dsa-44",
+        feature = "ml-dsa-65",
+        feature = "ml-dsa-87"
+    ))]
     if let Some(hasher) = crate::default_digest(sd_alg) {
         return hasher;
     }
