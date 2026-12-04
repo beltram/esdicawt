@@ -8,6 +8,7 @@ mod ed25519;
 mod p256;
 #[cfg(feature = "p384")]
 mod p384;
+#[cfg(feature = "p521")]
 mod p521;
 
 #[cfg(feature = "ed25519")]
@@ -16,6 +17,8 @@ pub use ed25519::Ed25519Issuer;
 pub use p256::P256Issuer;
 #[cfg(feature = "p384")]
 pub use p384::P384Issuer;
+#[cfg(feature = "p521")]
+pub use p521::P521Issuer;
 
 use crate::spec::SdHashAlg;
 
@@ -126,3 +129,86 @@ macro_rules! vendor_issuer {
     };
 }
 use vendor_issuer;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Issuer, IssuerParams, StatusParams,
+        coset::{CoseSign1, TaggedCborSerializable as _, iana},
+        spec::COSE_HEADER_SD_ALG,
+    };
+    use ciborium::Value;
+
+    /// Issues a token, then checks the advertised algorithms and the signature against `verifying_key`
+    fn issue_and_verify<I, V, S>(issuer: &I, verifying_key: &V, alg: iana::Algorithm, sd_alg: SdHashAlg)
+    where
+        I: Issuer<PayloadClaims = Value, ProtectedClaims = crate::spec::NoClaims, UnprotectedClaims = crate::spec::NoClaims>,
+        V: signature::Verifier<S>,
+        S: for<'a> TryFrom<&'a [u8], Error = signature::Error>,
+    {
+        let mut rng = rand::rng();
+        let holder = ed25519_dalek::SigningKey::generate(&mut rng);
+        let params = IssuerParams {
+            protected_claims: None,
+            unprotected_claims: None,
+            payload: Some(Value::Map(vec![("name".into(), "Alice".into())])),
+            issuer: "https://example.com/i",
+            subject: "https://example.com/alice".into(),
+            audience: None,
+            cti: None,
+            cnonce: None,
+            expiry: None,
+            with_not_before: false,
+            with_issued_at: false,
+            leeway: Default::default(),
+            key_location: "",
+            holder_confirmation_key: (&holder.verifying_key()).try_into().unwrap(),
+            artificial_time: None,
+            status: StatusParams {
+                status_list_bit_index: 0,
+                uri: "https://example.com/statuslists/1".parse().unwrap(),
+            },
+        };
+        let sd_cwt = issuer.issue_raw_cwt(&mut rng, params).unwrap();
+
+        let sign1 = CoseSign1::from_tagged_slice(&sd_cwt).unwrap();
+        let header = &sign1.protected.header;
+        assert_eq!(header.alg, Some(crate::coset::Algorithm::Assigned(alg)));
+        let advertised_sd_alg = header.rest.iter().find(|(label, _)| *label == crate::coset::Label::Int(COSE_HEADER_SD_ALG));
+        assert_eq!(advertised_sd_alg.map(|(_, v)| v), Some(&Value::Integer((sd_alg as i64).into())));
+
+        sign1.verify_signature(&[], |signature, tbs| verifying_key.verify(tbs, &S::try_from(signature)?)).unwrap();
+    }
+
+    #[test]
+    fn ed25519() {
+        let key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
+        let issuer = Ed25519Issuer::<Value>::new(key.clone());
+        issue_and_verify::<_, _, ed25519_dalek::Signature>(&issuer, &key.verifying_key(), iana::Algorithm::EdDSA, SdHashAlg::Sha256);
+    }
+
+    #[test]
+    fn p256() {
+        use ::p256::elliptic_curve::Generate as _;
+        let key = ::p256::ecdsa::SigningKey::generate_from_rng(&mut rand::rng());
+        let issuer = P256Issuer::<Value>::new(key.clone());
+        issue_and_verify::<_, _, ::p256::ecdsa::Signature>(&issuer, key.verifying_key(), iana::Algorithm::ES256, SdHashAlg::Sha256);
+    }
+
+    #[test]
+    fn p384() {
+        use ::p384::elliptic_curve::Generate as _;
+        let key = ::p384::ecdsa::SigningKey::generate_from_rng(&mut rand::rng());
+        let issuer = P384Issuer::<Value>::new(key.clone());
+        issue_and_verify::<_, _, ::p384::ecdsa::Signature>(&issuer, key.verifying_key(), iana::Algorithm::ES384, SdHashAlg::Sha384);
+    }
+
+    #[test]
+    fn p521() {
+        use ::p521::elliptic_curve::Generate as _;
+        let key = ::p521::ecdsa::SigningKey::generate_from_rng(&mut rand::rng());
+        let issuer = P521Issuer::<Value>::new(key.clone());
+        issue_and_verify::<_, _, ::p521::ecdsa::Signature>(&issuer, key.verifying_key(), iana::Algorithm::ES512, SdHashAlg::Sha512);
+    }
+}

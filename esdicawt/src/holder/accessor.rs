@@ -15,7 +15,7 @@ pub trait ClaimSetExt {
     fn claimset_unchecked_with(&self, digest: impl Fn(SdHashAlg) -> Option<Rc<dyn digest::DynDigest>>) -> SdCwtVerifierResult<Option<Self::Payload>, Infallible>;
 
     /// Same as [Self::claimset_unchecked_with] with the hashers enabled by the features
-    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384"))]
+    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
     fn claimset_unchecked(&self) -> SdCwtVerifierResult<Option<Self::Payload>, Infallible> {
         self.claimset_unchecked_with(crate::default_digest)
     }

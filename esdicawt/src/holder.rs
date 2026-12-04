@@ -45,12 +45,12 @@ pub trait Holder {
 
     fn cwt_algorithm(&self) -> coset::iana::Algorithm;
 
-    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384"))]
+    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtHolderError<Self::Error>> {
         crate::default_digest(sd_hash_alg).ok_or(SdCwtHolderError::HasherNotFound(sd_hash_alg))
     }
 
-    #[cfg(not(any(feature = "ed25519", feature = "p256", feature = "p384")))]
+    #[cfg(not(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521")))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtHolderError<Self::Error>>;
 
     /// Build a new instance of a Holder by providing a signing key
