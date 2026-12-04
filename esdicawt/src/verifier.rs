@@ -22,7 +22,7 @@ pub trait Verifier {
     type Error: core::error::Error + Send + Sync;
 
     /// Its signature encoding is the one of the SD-KBTs it verifies
-    type HolderVerifier: CoseVerifier + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
+    type HolderVerifier: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
 
     type IssuerProtectedClaims: CustomClaims;
     type IssuerUnprotectedClaims: CustomClaims;
@@ -31,12 +31,30 @@ pub trait Verifier {
     type KbtProtectedClaims: CustomClaims;
     type KbtUnprotectedClaims: CustomClaims;
 
-    #[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
+    #[cfg(any(
+        feature = "ed25519",
+        feature = "ed448",
+        feature = "p256",
+        feature = "p384",
+        feature = "p521",
+        feature = "ml-dsa-44",
+        feature = "ml-dsa-65",
+        feature = "ml-dsa-87"
+    ))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtVerifierError<Self::Error>> {
         crate::default_digest(sd_hash_alg).ok_or(SdCwtVerifierError::HasherNotFound(sd_hash_alg))
     }
 
-    #[cfg(not(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521")))]
+    #[cfg(not(any(
+        feature = "ed25519",
+        feature = "ed448",
+        feature = "p256",
+        feature = "p384",
+        feature = "p521",
+        feature = "ml-dsa-44",
+        feature = "ml-dsa-65",
+        feature = "ml-dsa-87"
+    )))]
     fn digest(&self, sd_hash_alg: SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtVerifierError<Self::Error>>;
 
     /// Only verify the signatures and the time claims without trying to rebuild the whole ClaimSet which
@@ -122,7 +140,7 @@ pub trait Verifier {
 #[allow(clippy::type_complexity)]
 fn __verify_sd_kbt_batch<
     Error: core::error::Error + Send + Sync,
-    HolderVerifier: CoseVerifier + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
+    HolderVerifier: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     IssuerPayloadClaims: Select,
@@ -306,7 +324,7 @@ fn __verify_sd_kbt_claims<
 #[allow(clippy::type_complexity)]
 fn __shallow_batch_verify_sd_kbt<
     Error: core::error::Error + Send + Sync,
-    HolderVerifier: CoseVerifier + AsRef<[u8]> + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
+    HolderVerifier: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     IssuerPayloadClaims: Select,
@@ -429,8 +447,9 @@ fn __shallow_batch_verify_sd_kbt<
                     let holder_verifier_key = ed25519_dalek::VerifyingKey::try_from(key_confirmation)?;
 
                     // verify confirmation key advertised in the KBT matches the expected one if supplied
+                    // compared as a `HolderVerifier`, which may not be an Ed25519 key, so it is decoded only when one is expected
                     if let Some(hvk) = holder_verifier
-                        && hvk.as_ref() != holder_verifier_key.as_bytes()
+                        && HolderVerifier::try_from(key_confirmation)? != *hvk
                     {
                         return Err(SdCwtVerifierError::UnexpectedKeyConfirmation);
                     }

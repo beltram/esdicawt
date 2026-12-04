@@ -7,6 +7,10 @@
 
 #[cfg(feature = "ed25519")]
 mod ed25519;
+#[cfg(feature = "ed448")]
+mod ed448;
+#[cfg(any(feature = "ml-dsa-44", feature = "ml-dsa-65", feature = "ml-dsa-87"))]
+mod ml_dsa;
 #[cfg(feature = "p256")]
 mod p256;
 #[cfg(feature = "p384")]
@@ -14,14 +18,24 @@ mod p384;
 #[cfg(feature = "p521")]
 mod p521;
 
+#[cfg(feature = "ed448")]
+pub use ed448::{Ed448Holder, Ed448Issuer};
 #[cfg(feature = "ed25519")]
 pub use ed25519::{Ed25519Holder, Ed25519Issuer};
+#[cfg(any(feature = "ml-dsa-44", feature = "ml-dsa-65", feature = "ml-dsa-87"))]
+pub use ml_dsa::MlDsaVerifyingKey;
+#[cfg(feature = "ml-dsa-44")]
+pub use ml_dsa::{MlDsa44Holder, MlDsa44Issuer};
+#[cfg(feature = "ml-dsa-65")]
+pub use ml_dsa::{MlDsa65Holder, MlDsa65Issuer};
+#[cfg(feature = "ml-dsa-87")]
+pub use ml_dsa::{MlDsa87Holder, MlDsa87Issuer};
 #[cfg(feature = "p256")]
 pub use p256::{P256Holder, P256Issuer};
 #[cfg(feature = "p384")]
 pub use p384::{P384Holder, P384Issuer};
 #[cfg(feature = "p521")]
-pub use p521::{P521Holder, P521Issuer, P521VerifyingKey};
+pub use p521::{P521Holder, P521Issuer};
 
 use crate::spec::SdHashAlg;
 
@@ -146,7 +160,8 @@ macro_rules! vendor_issuer {
 }
 use vendor_issuer;
 
-/// Declares a [`Holder`](crate::Holder) for a [`CoseSigner`](crate::CoseSigner) whose verifying key converts into `$verifier`.
+/// Declares a [`Holder`](crate::Holder) for a [`CoseSigner`](crate::CoseSigner) whose verifying key converts into `$verifier`,
+/// or is derived by `verifying_key` for signers which do not implement [`signature::Keypair`].
 /// The holder is generic over:
 /// * `P`: the claims of the SD-CWT payload
 /// * `H`: the hash function of the Salted Disclosed Claims
@@ -155,6 +170,15 @@ use vendor_issuer;
 /// * `KPC`, `KUC`: the custom claims of the SD-KBT protected and unprotected headers
 macro_rules! vendor_holder {
     ($(#[$meta:meta])* $name:ident, signer: $signer:ty, verifier: $verifier:ty, default_hasher: $hasher:ty) => {
+        $crate::vendor::vendor_holder!(
+            $(#[$meta])* $name,
+            signer: $signer,
+            verifier: $verifier,
+            default_hasher: $hasher,
+            verifying_key: |signing_key: &$signer| <$verifier>::from(signature::Keypair::verifying_key(signing_key))
+        );
+    };
+    ($(#[$meta:meta])* $name:ident, signer: $signer:ty, verifier: $verifier:ty, default_hasher: $hasher:ty, verifying_key: $verifying_key:expr) => {
         $(#[$meta])*
         pub struct $name<
             P,
@@ -202,7 +226,7 @@ macro_rules! vendor_holder {
 
             fn new(signing_key: Self::Signer) -> Self {
                 Self {
-                    verifying_key: <$verifier>::from(signature::Keypair::verifying_key(&signing_key)),
+                    verifying_key: ($verifying_key)(&signing_key),
                     signing_key,
                     _marker: core::marker::PhantomData,
                 }
@@ -305,6 +329,53 @@ mod tests {
         sd_kbt
     }
 
+    /// A relying party accepting any holder whose key is a `V`
+    struct TestVerifier<V>(core::marker::PhantomData<V>);
+
+    impl<V> crate::Verifier for TestVerifier<V>
+    where
+        V: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = cose_key::confirmation::CoseKeyConfirmationError>,
+    {
+        type Error = VendorError;
+        type HolderVerifier = V;
+        type IssuerProtectedClaims = NoClaims;
+        type IssuerUnprotectedClaims = NoClaims;
+        type IssuerPayloadClaims = Value;
+        type KbtPayloadClaims = NoClaims;
+        type KbtProtectedClaims = NoClaims;
+        type KbtUnprotectedClaims = NoClaims;
+    }
+
+    /// The whole flow, both roles using the same algorithm: issuance, presentation, then verification by a relying party
+    /// which also rejects the SD-KBT when it expects another holder
+    fn roundtrip<I, H>(issuer: &I, issuer_vk: &impl CoseVerifier, cks: &CoseKeySet, holder: &H, other_holder: &H, alg: iana::Algorithm, sd_alg: SdHashAlg)
+    where
+        I: Issuer<PayloadClaims = Value, ProtectedClaims = NoClaims, UnprotectedClaims = NoClaims>,
+        H: Holder<IssuerPayloadClaims = Value, KbtPayloadClaims = NoClaims, KbtProtectedClaims = NoClaims, KbtUnprotectedClaims = NoClaims>,
+        for<'a> &'a H::Verifier: TryInto<KeyConfirmation, Error: core::fmt::Debug>,
+    {
+        assert_eq!(issuer.signer().algorithm(), alg);
+        assert_eq!(holder.signer().algorithm(), alg);
+
+        let cnf = holder.verifier().try_into().unwrap();
+        assert!(H::Verifier::try_from(&cnf).unwrap() == *holder.verifier());
+        let sd_cwt = issue_and_verify(issuer, issuer_vk, cnf, sd_alg);
+        let sd_kbt = present_and_verify(holder, &sd_cwt, cks);
+
+        let verifier = TestVerifier::<H::Verifier>(core::marker::PhantomData);
+        let params = crate::VerifierParams {
+            expected_subject: "https://example.com/alice",
+            expected_kbt_audience: &["https://example.com/verifier"],
+            ..Default::default()
+        };
+        crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(holder.verifier()), cks).unwrap();
+        assert!(crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(other_holder.verifier()), cks).is_err());
+
+        // the issuer's signature is checked against the CoseKeySet: another issuer's key fails it
+        let (_, other_cks) = ed25519_issuer();
+        assert!(crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, None, &other_cks).is_err());
+    }
+
     fn ed25519_issuer() -> (Ed25519Issuer<Value>, CoseKeySet) {
         let issuer = Ed25519Issuer::<Value>::new(ed25519_dalek::SigningKey::generate(&mut rand::rng()));
         let cks = CoseKeySet::builder().with_signing_key(issuer.signer()).unwrap().build();
@@ -314,90 +385,101 @@ mod tests {
     #[test]
     fn ed25519() {
         let (issuer, cks) = ed25519_issuer();
-        let holder = Ed25519Holder::<Value>::new(ed25519_dalek::SigningKey::generate(&mut rand::rng()));
-        let cnf = holder.verifier().try_into().unwrap();
-        assert_eq!(issuer.signer().algorithm(), iana::Algorithm::EdDSA);
-        let sd_cwt = issue_and_verify(&issuer, &issuer.signer().verifying_key(), cnf, SdHashAlg::Sha256);
-        assert_eq!(holder.signer().algorithm(), iana::Algorithm::EdDSA);
-        present_and_verify(&holder, &sd_cwt, &cks);
+        let holder = || Ed25519Holder::<Value>::new(ed25519_dalek::SigningKey::generate(&mut rand::rng()));
+        let issuer_vk = issuer.signer().verifying_key();
+        roundtrip(&issuer, &issuer_vk, &cks, &holder(), &holder(), iana::Algorithm::EdDSA, SdHashAlg::Sha256);
+    }
+
+    #[test]
+    fn ed448() {
+        use ed448_goldilocks::elliptic_curve::Generate as _;
+        let issuer = Ed448Issuer::<Value>::new(ed448_goldilocks::SigningKey::generate_from_rng(&mut rand::rng()));
+        let issuer_vk = issuer.signer().verifying_key();
+        // the key of an Ed448 issuer is not a `Keypair`, it goes in the CoseKeySet as a verifying key
+        let cks = CoseKeySet::builder().with(&issuer_vk).unwrap().build();
+        let holder = || Ed448Holder::<Value>::new(ed448_goldilocks::SigningKey::generate_from_rng(&mut rand::rng()));
+        roundtrip(&issuer, &issuer_vk, &cks, &holder(), &holder(), iana::Algorithm::EdDSA, SdHashAlg::Sha512);
     }
 
     #[test]
     fn p256() {
         use ::p256::elliptic_curve::Generate as _;
         let issuer = P256Issuer::<Value>::new(::p256::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
-        let holder = P256Holder::<Value>::new(::p256::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
-        let cnf = holder.verifier().try_into().unwrap();
-        assert_eq!(issuer.signer().algorithm(), iana::Algorithm::ES256);
-        let sd_cwt = issue_and_verify(&issuer, issuer.signer().verifying_key(), cnf, SdHashAlg::Sha256);
         let cks = CoseKeySet::builder().with_signing_key(issuer.signer()).unwrap().build();
-        present_and_verify(&holder, &sd_cwt, &cks);
+        let holder = || P256Holder::<Value>::new(::p256::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
+        roundtrip(
+            &issuer,
+            issuer.signer().verifying_key(),
+            &cks,
+            &holder(),
+            &holder(),
+            iana::Algorithm::ES256,
+            SdHashAlg::Sha256,
+        );
     }
 
     #[test]
     fn p384() {
         use ::p384::elliptic_curve::Generate as _;
         let issuer = P384Issuer::<Value>::new(::p384::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
-        let holder = P384Holder::<Value>::new(::p384::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
-        let cnf = holder.verifier().try_into().unwrap();
-        assert_eq!(issuer.signer().algorithm(), iana::Algorithm::ES384);
-        let sd_cwt = issue_and_verify(&issuer, issuer.signer().verifying_key(), cnf, SdHashAlg::Sha384);
         let cks = CoseKeySet::builder().with_signing_key(issuer.signer()).unwrap().build();
-        present_and_verify(&holder, &sd_cwt, &cks);
+        let holder = || P384Holder::<Value>::new(::p384::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
+        roundtrip(
+            &issuer,
+            issuer.signer().verifying_key(),
+            &cks,
+            &holder(),
+            &holder(),
+            iana::Algorithm::ES384,
+            SdHashAlg::Sha384,
+        );
     }
 
-    /// A P-521 issuer cannot go in a `CoseKeySet` yet, so the holder flow uses an Ed25519 issuer
     #[test]
     fn p521() {
         use ::p521::elliptic_curve::Generate as _;
-        let holder = P521Holder::<Value, sha2::Sha256>::new(::p521::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
-        let cnf = KeyConfirmation::try_from(holder.verifier()).unwrap();
-        assert_eq!(holder.signer().algorithm(), iana::Algorithm::ES512);
-
         let issuer = P521Issuer::<Value>::new(::p521::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
-        assert_eq!(issuer.signer().algorithm(), iana::Algorithm::ES512);
-        let issuer_vk = P521VerifyingKey::from(*issuer.signer().verifying_key());
-        issue_and_verify(&issuer, &issuer_vk, cnf.clone(), SdHashAlg::Sha512);
-
-        let (issuer, cks) = ed25519_issuer();
-        let sd_cwt = issue_and_verify(&issuer, &issuer.signer().verifying_key(), cnf, SdHashAlg::Sha256);
-        let sd_kbt = present_and_verify(&holder, &sd_cwt, &cks);
-
-        // a relying party verifies the SD-KBT of a P-521 holder
-        struct P521Verifier;
-        impl crate::Verifier for P521Verifier {
-            type Error = VendorError;
-            type HolderVerifier = P521VerifyingKey;
-            type IssuerProtectedClaims = NoClaims;
-            type IssuerUnprotectedClaims = NoClaims;
-            type IssuerPayloadClaims = Value;
-            type KbtPayloadClaims = NoClaims;
-            type KbtProtectedClaims = NoClaims;
-            type KbtUnprotectedClaims = NoClaims;
-        }
-        let params = crate::VerifierParams {
-            expected_subject: "https://example.com/alice",
-            expected_kbt_audience: &["https://example.com/verifier"],
-            ..Default::default()
-        };
-        let verifier = P521Verifier;
-        crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(holder.verifier()), &cks).unwrap();
-
-        // and rejects it when expecting another holder
-        let other = P521VerifyingKey::from(*::p521::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()).verifying_key());
-        assert!(crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(&other), &cks).is_err());
+        let cks = CoseKeySet::builder().with_signing_key(issuer.signer()).unwrap().build();
+        let holder = || P521Holder::<Value>::new(::p521::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()));
+        roundtrip(
+            &issuer,
+            issuer.signer().verifying_key(),
+            &cks,
+            &holder(),
+            &holder(),
+            iana::Algorithm::ES512,
+            SdHashAlg::Sha512,
+        );
     }
 
-    #[test]
-    fn p521_key_confirmation() {
-        use ::p521::elliptic_curve::Generate as _;
-        let vk = P521VerifyingKey::from(*::p521::ecdsa::SigningKey::generate_from_rng(&mut rand::rng()).verifying_key());
-        let cnf = KeyConfirmation::try_from(&vk).unwrap();
-        assert_eq!(P521VerifyingKey::try_from(&cnf).unwrap(), vk);
+    macro_rules! ml_dsa_test {
+        ($name:ident, $params:ident, $issuer:ident, $holder:ident, $alg:ident, $sd_alg:ident) => {
+            #[test]
+            fn $name() {
+                use ::ml_dsa::{Generate as _, Keypair as _};
+                let issuer = $issuer::<Value>::new(::ml_dsa::SigningKey::generate_from_rng(&mut rand::rng()));
+                let cks = CoseKeySet::builder().with_signing_key(issuer.signer()).unwrap().build();
+                let issuer_vk = MlDsaVerifyingKey::from(issuer.signer().verifying_key());
+                let holder = || $holder::<Value>::new(::ml_dsa::SigningKey::generate_from_rng(&mut rand::rng()));
+                roundtrip(&issuer, &issuer_vk, &cks, &holder(), &holder(), iana::Algorithm::$alg, SdHashAlg::$sd_alg);
 
-        let other = KeyConfirmation::try_from(&ed25519_dalek::SigningKey::generate(&mut rand::rng()).verifying_key()).unwrap();
-        assert!(P521VerifyingKey::try_from(&other).is_err());
-        let p256 = KeyConfirmation::try_from(&::p256::ecdsa::SigningKey::generate_from_rng(&mut rand::rng())).unwrap();
-        assert!(P521VerifyingKey::try_from(&p256).is_err());
+                // a holder key of another parameter set is rejected
+                let ed25519 = KeyConfirmation::try_from(&ed25519_dalek::SigningKey::generate(&mut rand::rng()).verifying_key()).unwrap();
+                assert!(MlDsaVerifyingKey::<::ml_dsa::$params>::try_from(&ed25519).is_err());
+            }
+        };
+    }
+
+    ml_dsa_test!(ml_dsa_44, MlDsa44, MlDsa44Issuer, MlDsa44Holder, ML_DSA_44, Sha256);
+    ml_dsa_test!(ml_dsa_65, MlDsa65, MlDsa65Issuer, MlDsa65Holder, ML_DSA_65, Sha384);
+    ml_dsa_test!(ml_dsa_87, MlDsa87, MlDsa87Issuer, MlDsa87Holder, ML_DSA_87, Sha512);
+
+    #[test]
+    fn ml_dsa_key_confirmation_should_not_mix_parameter_sets() {
+        use ::ml_dsa::{Generate as _, Keypair as _};
+        let vk = MlDsaVerifyingKey::from(::ml_dsa::SigningKey::<::ml_dsa::MlDsa44>::generate_from_rng(&mut rand::rng()).verifying_key());
+        let cnf = KeyConfirmation::try_from(&vk).unwrap();
+        assert!(MlDsaVerifyingKey::<::ml_dsa::MlDsa65>::try_from(&cnf).is_err());
+        assert!(MlDsaVerifyingKey::<::ml_dsa::MlDsa87>::try_from(&cnf).is_err());
     }
 }

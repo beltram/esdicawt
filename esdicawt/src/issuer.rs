@@ -16,7 +16,7 @@ use crate::{
 };
 use ciborium::Value;
 use coset::{AsCborValue as _, TaggedCborSerializable as _};
-use signature::{Keypair, SignatureEncoding, Signer};
+use signature::{SignatureEncoding, Signer};
 
 use crate::CoseSigner;
 
@@ -30,11 +30,11 @@ pub trait Issuer {
 
     /// Its 'alg' and signature encoding are the ones of the SD-CWTs it signs
     #[cfg(not(feature = "pem"))]
-    type Signer: CoseSigner + Keypair;
+    type Signer: CoseSigner;
 
     /// Its 'alg' and signature encoding are the ones of the SD-CWTs it signs
     #[cfg(feature = "pem")]
-    type Signer: CoseSigner + Keypair + pkcs8::DecodePrivateKey;
+    type Signer: CoseSigner + pkcs8::DecodePrivateKey;
 
     fn new(signing_key: <Self as Issuer>::Signer) -> Self
     where

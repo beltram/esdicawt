@@ -43,7 +43,7 @@ Examples below are against version `0.13.2`.
 
 ## Features
 
-There is no default feature: enable at least one cipher suite (`ed25519`, `p256`, `p384`, `p521`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer` and `Holder` in `esdicawt::vendor`. With `p521`, SD-CWTs signed by a P-521 issuer cannot be verified yet, since `cose-key` cannot put P-521 keys in a `CoseKeySet`; a P-521 holder is fully supported through `vendor::P521VerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
+There is no default feature: enable at least one cipher suite (`ed25519`, `ed448`, `p256`, `p384`, `p521`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer` and `Holder` in `esdicawt::vendor`, and lets a `CoseKeySet` verify the SD-CWTs it signs. ML-DSA (experimental) holder keys go in the 'cnf' claim through `vendor::MlDsaVerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
 
 ```toml
 [dependencies]
@@ -397,7 +397,7 @@ On the Issuer/Holder side a query resolves redacted claims through the disclosur
 
 ## Implementing the roles
 
-Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and `Ed25519Holder`, `P256Holder`, `P384Holder`, `P521Holder`, generic over the SD-CWT payload claims, the hasher and the SD-KBT payload claims (`<P, H, KP, ...>`). For any other signer, and for `Verifier`, you implement the traits for your key types.
+Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `Ed448Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, `MlDsa44Issuer`, `MlDsa65Issuer`, `MlDsa87Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and the matching `...Holder`s, generic over the SD-CWT payload claims, the hasher and the SD-KBT payload claims (`<P, H, KP, ...>`). An Ed448 signing key is not a `signature::Keypair`: put the issuer's key in a `CoseKeySet` with `CoseKeySet::builder().with(&signing_key.verifying_key())`. For any other signer, and for `Verifier`, you implement the traits for your key types.
 
 Keys are bound to their COSE encoding by two traits: `CoseSigner` (the signature type and the 'alg' of the tokens it signs) and `CoseVerifier` (the signature type it checks). `vendor` implements them for the RustCrypto keys of the enabled features; a key of your own needs them before it can be an `Issuer`/`Holder` signer or a `Verifier`'s `HolderVerifier`. The rest is mostly associated types:
 

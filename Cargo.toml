@@ -28,6 +28,8 @@ ed25519-dalek = "3.0"
 p256 = "0.14"
 p384 = "0.14"
 p521 = "0.14"
+ed448-goldilocks = { version = "0.14.0-pre.15", default-features = false }
+ml-dsa = { version = "0.1.1", default-features = false }
 digest = { version = "0.11", features = ["alloc"] }
 sha2 = "0.11"
 pkcs8 = "0.11"
@@ -65,7 +67,7 @@ branch = "cose-key"
 
 [workspace.dependencies.cose-key]
 git = "https://github.com/beltram/cose-key.git"
-tag = "v0.4.0"
+rev = "093da5e347a55964aad3b81e27445b83dcf3c5e0"
 #path = "../cose-key"
 
 [workspace.dependencies.ciborium]

@@ -42,19 +42,37 @@ mod signature_verifier;
 #[cfg(test)]
 pub mod snapshots;
 pub(crate) mod time;
-#[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
+#[cfg(any(
+    feature = "ed25519",
+    feature = "ed448",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa-44",
+    feature = "ml-dsa-65",
+    feature = "ml-dsa-87"
+))]
 pub mod vendor;
 mod verifier;
 
 /// Hasher of the Salted Disclosed Claims for the 'sd_alg' of an SD-CWT, among the ones enabled by the features
-#[cfg(any(feature = "ed25519", feature = "p256", feature = "p384", feature = "p521"))]
+#[cfg(any(
+    feature = "ed25519",
+    feature = "ed448",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa-44",
+    feature = "ml-dsa-65",
+    feature = "ml-dsa-87"
+))]
 pub(crate) fn default_digest(sd_hash_alg: spec::SdHashAlg) -> Option<std::rc::Rc<dyn digest::DynDigest>> {
     match sd_hash_alg {
-        #[cfg(any(feature = "ed25519", feature = "p256"))]
+        #[cfg(any(feature = "ed25519", feature = "p256", feature = "ml-dsa-44"))]
         spec::SdHashAlg::Sha256 => Some(std::rc::Rc::new(sha2::Sha256::default())),
-        #[cfg(feature = "p384")]
+        #[cfg(any(feature = "p384", feature = "ml-dsa-65"))]
         spec::SdHashAlg::Sha384 => Some(std::rc::Rc::new(sha2::Sha384::default())),
-        #[cfg(feature = "p521")]
+        #[cfg(any(feature = "ed448", feature = "p521", feature = "ml-dsa-87"))]
         spec::SdHashAlg::Sha512 => Some(std::rc::Rc::new(sha2::Sha512::default())),
         _ => None,
     }
