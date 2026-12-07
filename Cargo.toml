@@ -67,7 +67,7 @@ branch = "cose-key"
 
 [workspace.dependencies.cose-key]
 git = "https://github.com/beltram/cose-key.git"
-rev = "ca377a004b0e647fea2c23be93b08b904821a9a6"
+rev = "ab96958e541a97e4e6ba8c089e5703c337969099"
 #path = "../cose-key"
 
 [workspace.dependencies.ciborium]
