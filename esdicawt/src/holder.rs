@@ -802,7 +802,7 @@ mod backward {
                 sd_kbt_time_verification: no_time_verification,
                 ..Default::default()
             };
-            HybridVerifier::<T, NoClaims>::default().verify_sd_kbt(sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks)?;
+            HybridVerifier::<T, NoClaims>::default().verify_sd_kbt(sd_kbt, &params, Some(&(&holder_signing_key.verifying_key()).try_into()?), &cks)?;
             Ok(())
         }
 

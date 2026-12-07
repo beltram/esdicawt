@@ -323,7 +323,6 @@ mod tests {
 
         impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
             type Error = std::convert::Infallible;
-            type HolderVerifier = ed25519_dalek::VerifyingKey;
             type IssuerProtectedClaims = NoClaims;
             type IssuerUnprotectedClaims = NoClaims;
             type IssuerPayloadClaims = T;

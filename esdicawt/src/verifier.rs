@@ -3,7 +3,7 @@ pub mod params;
 pub mod walk;
 
 use crate::{
-    CoseVerifier, CwtStdLabel, ShallowVerifierParams, VerifierParams,
+    CwtStdLabel, ShallowVerifierParams, VerifierParams,
     any_digest::AnyDigest,
     elapsed_since_epoch,
     signature_verifier::cose_sign1_tbs,
@@ -15,14 +15,11 @@ use crate::{
     verifier::error::SdCwtVerifierError,
 };
 use ciborium::{Value, value::Integer};
-use cose_key::confirmation::{CoseKeyConfirmationError, KeyConfirmation};
+use cose_key::confirmation::KeyConfirmation;
 use std::rc::Rc;
 
 pub trait Verifier {
     type Error: core::error::Error + Send + Sync;
-
-    /// Its signature encoding is the one of the SD-KBTs it verifies
-    type HolderVerifier: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>;
 
     type IssuerProtectedClaims: CustomClaims;
     type IssuerUnprotectedClaims: CustomClaims;
@@ -65,7 +62,7 @@ pub trait Verifier {
         raw_sd_kbt: &[u8],
         params: &ShallowVerifierParams,
         // not mandatory in case the verifier does not have access to it
-        holder_verifier: Option<&Self::HolderVerifier>,
+        holder_key_confirmation: Option<&KeyConfirmation>,
         cks: &cose_key::keyset::CoseKeySet,
     ) -> Result<
         KbtCwt<
@@ -79,7 +76,7 @@ pub trait Verifier {
         >,
         SdCwtVerifierError<Self::Error>,
     > {
-        __shallow_batch_verify_sd_kbt(&[(raw_sd_kbt, params, holder_verifier)], cks)
+        __shallow_batch_verify_sd_kbt(&[(raw_sd_kbt, params, holder_key_confirmation)], cks)
             .pop()
             .unwrap_or(Err(SdCwtVerifierError::ImplementationError(
                 "'__shallow_batch_verify_sd_kbt' should always return as much elements as given",
@@ -93,7 +90,7 @@ pub trait Verifier {
         raw_sd_kbt: &[u8],
         params: &VerifierParams,
         // not mandatory in case the verifier does not have access to it
-        holder_verifier: Option<&Self::HolderVerifier>,
+        holder_key_confirmation: Option<&KeyConfirmation>,
         cks: &cose_key::keyset::CoseKeySet,
     ) -> Result<
         KbtCwtVerified<
@@ -106,7 +103,7 @@ pub trait Verifier {
         >,
         SdCwtVerifierError<Self::Error>,
     > {
-        __verify_sd_kbt_batch(&[(raw_sd_kbt, params, holder_verifier)], cks, |sd_hash_alg: SdHashAlg| self.digest(sd_hash_alg))
+        __verify_sd_kbt_batch(&[(raw_sd_kbt, params, holder_key_confirmation)], cks, |sd_hash_alg: SdHashAlg| self.digest(sd_hash_alg))
             .pop()
             .unwrap_or(Err(SdCwtVerifierError::ImplementationError(
                 "'__verify_sd_kbt_batch' should always return as much elements as given",
@@ -117,7 +114,7 @@ pub trait Verifier {
     #[allow(clippy::type_complexity)]
     fn verify_sd_kbt_batch(
         &self,
-        raw_sd_kbts: &[(&[u8], &VerifierParams, Option<&Self::HolderVerifier>)],
+        raw_sd_kbts: &[(&[u8], &VerifierParams, Option<&KeyConfirmation>)],
         cks: &cose_key::keyset::CoseKeySet,
     ) -> Vec<
         Result<
@@ -140,7 +137,6 @@ pub trait Verifier {
 #[allow(clippy::type_complexity)]
 fn __verify_sd_kbt_batch<
     Error: core::error::Error + Send + Sync,
-    HolderVerifier: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     IssuerPayloadClaims: Select,
@@ -148,7 +144,7 @@ fn __verify_sd_kbt_batch<
     KbtProtectedClaims: CustomClaims,
     KbtUnprotectedClaims: CustomClaims,
 >(
-    raw_sd_kbts: &[(&[u8], &VerifierParams, Option<&HolderVerifier>)],
+    raw_sd_kbts: &[(&[u8], &VerifierParams, Option<&KeyConfirmation>)],
     cks: &cose_key::keyset::CoseKeySet,
     digest: impl Fn(SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtVerifierError<Error>>,
 ) -> Vec<
@@ -161,7 +157,7 @@ fn __verify_sd_kbt_batch<
     let shallow_batch = raw_sd_kbts
         .iter()
         .zip(&shallow_params)
-        .map(|(&(raw_sd_kbt, _, holder_verifier), shallow_params)| (raw_sd_kbt, shallow_params, holder_verifier))
+        .map(|(&(raw_sd_kbt, _, holder_key_confirmation), shallow_params)| (raw_sd_kbt, shallow_params, holder_key_confirmation))
         .collect::<Vec<_>>();
 
     __shallow_batch_verify_sd_kbt(&shallow_batch, cks)
@@ -321,10 +317,30 @@ fn __verify_sd_kbt_claims<
     })
 }
 
+/// Whether the 'cnf' of an SD-CWT confirms the `expected` holder key.
+///
+/// The optional parameters of a COSE_Key (e.g. 'kid', 'alg' or 'key_ops') do not change the key it holds, so the keys
+/// are compared through their COSE Key Thumbprint ([RFC 9679](https://www.rfc-editor.org/rfc/rfc9679)), which only
+/// covers the required ones. It also makes a holder expected by its thumbprint match the full key in the SD-CWT.
+fn is_same_holder(cnf: &KeyConfirmation, expected: &KeyConfirmation) -> Result<bool, cose_key::confirmation::CoseKeyConfirmationError> {
+    fn thumbprint(cnf: &KeyConfirmation) -> Result<Option<KeyConfirmation>, cose_key::confirmation::CoseKeyConfirmationError> {
+        Ok(match cnf {
+            KeyConfirmation::CoseKey(key) => Some(KeyConfirmation::new_thumbprint(key.clone())?),
+            KeyConfirmation::Thumbprint(_) => Some(cnf.clone()),
+            _ => None,
+        })
+    }
+    Ok(match (thumbprint(cnf)?, thumbprint(expected)?) {
+        // constant time comparison
+        (Some(cnf), Some(expected)) => cnf == expected,
+        // e.g. 'kid' or encrypted key
+        _ => cnf == expected,
+    })
+}
+
 #[allow(clippy::type_complexity)]
 fn __shallow_batch_verify_sd_kbt<
     Error: core::error::Error + Send + Sync,
-    HolderVerifier: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = CoseKeyConfirmationError>,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     IssuerPayloadClaims: Select,
@@ -332,7 +348,7 @@ fn __shallow_batch_verify_sd_kbt<
     KbtProtectedClaims: CustomClaims,
     KbtUnprotectedClaims: CustomClaims,
 >(
-    raw_sd_kbts: &[(&[u8], &ShallowVerifierParams, Option<&HolderVerifier>)],
+    raw_sd_kbts: &[(&[u8], &ShallowVerifierParams, Option<&KeyConfirmation>)],
     cks: &cose_key::keyset::CoseKeySet,
 ) -> Vec<
     Result<
@@ -371,7 +387,7 @@ fn __shallow_batch_verify_sd_kbt<
     let ed25519_tbs_cells = core::iter::empty::<core::cell::OnceCell<(Vec<u8>, Vec<u8>)>>();
 
     #[cfg_attr(not(feature = "ed25519"), allow(unused_variables))]
-    for (&(raw_sd_kbt, params, holder_verifier), ed25519_tbs_cell) in raw_sd_kbts.iter().zip(ed25519_tbs_cells) {
+    for (&(raw_sd_kbt, params, holder_key_confirmation), ed25519_tbs_cell) in raw_sd_kbts.iter().zip(ed25519_tbs_cells) {
         #[cfg(feature = "ed25519")]
         let batch_start = ed25519_tbs.len();
 
@@ -428,6 +444,19 @@ fn __shallow_batch_verify_sd_kbt<
             let sd_cwt_tbs = cose_sign1_tbs(sd_cwt.protected.to_bytes()?, sd_cwt.payload.to_bytes()?)?;
             let sd_cwt_alg = &*sd_cwt.protected.to_value()?.alg;
 
+            // verify confirmation key advertised in the KBT matches the expected one if supplied
+            if let Some(expected) = holder_key_confirmation
+                && !is_same_holder(key_confirmation, expected)?
+            {
+                return Err(SdCwtVerifierError::UnexpectedKeyConfirmation);
+            }
+
+            // the 'alg' of the SD-KBT has to be the one of the key which signed it
+            let kbt_alg = crate::signature_verifier::iana_alg(Some(&*kbt.protected.to_value()?.alg))?;
+            if key_confirmation.alg().is_some_and(|alg| alg != kbt_alg) {
+                return Err(SdCwtVerifierError::KeyConfirmationAlgorithmMismatch);
+            }
+
             // First the Verifier must validate the SD-KBT as described in Section 7.2 of [RFC8392].
             if cfg!(feature = "ed25519")
                 && let KeyConfirmation::CoseKey(key) = key_confirmation
@@ -445,14 +474,6 @@ fn __shallow_batch_verify_sd_kbt<
 
                     // decompressing a point is expensive, so the holder key is decompressed only once
                     let holder_verifier_key = ed25519_dalek::VerifyingKey::try_from(key_confirmation)?;
-
-                    // verify confirmation key advertised in the KBT matches the expected one if supplied
-                    // compared as a `HolderVerifier`, which may not be an Ed25519 key, so it is decoded only when one is expected
-                    if let Some(hvk) = holder_verifier
-                        && HolderVerifier::try_from(key_confirmation)? != *hvk
-                    {
-                        return Err(SdCwtVerifierError::UnexpectedKeyConfirmation);
-                    }
 
                     // all the SD-CWTs are verified with the same key, no need to decompress it for each of them
                     let sd_cwt_verifier = match ed25519_issuer_verifier {
@@ -477,17 +498,7 @@ fn __shallow_batch_verify_sd_kbt<
                     ed25519_verifiers.push(sd_cwt_verifier);
                 }
             } else {
-                let holder_verifier_key: HolderVerifier = key_confirmation.try_into()?;
-
-                // verify confirmation key advertised in the KBT matches the expected one if supplied
-                if let Some(hvk) = holder_verifier
-                    && holder_verifier_key != *hvk
-                {
-                    return Err(SdCwtVerifierError::UnexpectedKeyConfirmation);
-                }
-
-                let kbt_signature = <HolderVerifier as CoseVerifier>::Signature::try_from(&kbt.signature).map_err(|_| SdCwtVerifierError::SignatureEncodingError)?;
-                holder_verifier_key.verify(&kbt_tbs, &kbt_signature)?;
+                crate::signature_verifier::validate_key_confirmation_signature(&kbt_tbs, &kbt.signature, key_confirmation)?;
                 // After validation, the SD-CWT MUST be extracted from the kcwt header, and validated as described in Section 7.2 of [RFC8392].
                 // verify signature if a verifying key supplied
                 let sd_cwt_alg = crate::signature_verifier::iana_alg(Some(sd_cwt_alg))?;
@@ -560,7 +571,7 @@ pub trait VerifierWithStatus: Verifier {
         params: VerifierParams<'_>,
         status_list_params: crate::verifier::params::StatusListVerifierParams,
         // not mandatory in case the verifier does not have access to it
-        holder_verifier: Option<&Self::HolderVerifier>,
+        holder_key_confirmation: Option<&KeyConfirmation>,
         cks: &cose_key::keyset::CoseKeySet,
         // in case the issuer of the StatusList is different from the SD-CWT issuer
         status_list_cks: &cose_key::keyset::CoseKeySet,
@@ -577,7 +588,7 @@ pub trait VerifierWithStatus: Verifier {
     > {
         use crate::verifier::error::SdCwtStatusVerifierError;
 
-        let kbt = self.verify_sd_kbt(raw_sd_kbt, &params, holder_verifier, cks)?;
+        let kbt = self.verify_sd_kbt(raw_sd_kbt, &params, holder_key_confirmation, cks)?;
 
         // Read the StatusClaim from the SD-CWT to know where to fetch the Status from
         // Note: no StatusList for the SD-KBT as it is self-issued by a Holder
@@ -677,7 +688,7 @@ mod tests {
         verifier::{VerifierWithStatus, error::SdCwtStatusVerifierError, test_utils::HybridVerifier},
     };
     use ciborium::{Value, cbor};
-    use cose_key::keyset::CoseKeySet;
+    use cose_key::{confirmation::KeyConfirmation, keyset::CoseKeySet};
     use status_list::{OauthStatus, StatusList, issuer::StatusListIssuerParams};
     use std::convert::Infallible;
 
@@ -715,7 +726,27 @@ mod tests {
         // verifying Holder signature
         let holder_verifying_key_bis = ed25519_dalek::SigningKey::generate(&mut rand::rng()).verifying_key();
         std::assert_matches!(
-            verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_verifying_key_bis), &cks),
+            verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_verifying_key_bis)), &cks),
+            Err(SdCwtVerifierError::UnexpectedKeyConfirmation)
+        );
+
+        // the optional parameters of the expected COSE_Key do not matter, only the key does
+        let KeyConfirmation::CoseKey(holder_cose_key) = cnf(&holder_signing_key.verifying_key()) else {
+            unreachable!()
+        };
+        let mut holder_cose_key = Value::serialized(&holder_cose_key).unwrap();
+        let holder_cose_key_map = holder_cose_key.as_map_mut().unwrap();
+        holder_cose_key_map.retain(|(k, _)| k != &Value::from(3)); // no 'alg'
+        holder_cose_key_map.push((Value::from(2), Value::Bytes(b"holder".to_vec()))); // a 'kid'
+        let expected = KeyConfirmation::CoseKey(holder_cose_key.deserialized().unwrap());
+        verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&expected), &cks).unwrap();
+
+        // the holder can also be expected by its COSE Key Thumbprint
+        let expected = KeyConfirmation::new_thumbprint(holder_signing_key.verifying_key()).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&expected), &cks).unwrap();
+        let unexpected = KeyConfirmation::new_thumbprint(holder_verifying_key_bis).unwrap();
+        std::assert_matches!(
+            verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&unexpected), &cks),
             Err(SdCwtVerifierError::UnexpectedKeyConfirmation)
         );
 
@@ -725,7 +756,7 @@ mod tests {
             verifier.verify_sd_kbt(
                 &sd_kbt,
                 &Default::default(),
-                Some(&holder_signing_key.verifying_key()),
+                Some(&cnf(&holder_signing_key.verifying_key())),
                 &CoseKeySet::builder().with(&issuer_verifying_key_bis).unwrap().build()
             ),
             Err(SdCwtVerifierError::SignatureError(_))
@@ -744,7 +775,7 @@ mod tests {
         let verifier = HybridVerifier::<Value, NoClaims>::default();
         let params = verifier_params();
 
-        let results = verifier.verify_sd_kbt_batch(&[(&sd_kbt, &params, None), (&sd_kbt, &params, Some(&holder_verifying_key))], &cks);
+        let results = verifier.verify_sd_kbt_batch(&[(&sd_kbt, &params, None), (&sd_kbt, &params, Some(&cnf(&holder_verifying_key)))], &cks);
         std::assert_matches!(results.as_slice(), [Ok(_), Ok(_)]);
 
         // an invalid signature is attributed to the right SD-KBT
@@ -753,7 +784,7 @@ mod tests {
 
         // a SD-KBT failing before signature verification does not taint the others
         let holder_verifying_key_bis = ed25519_dalek::SigningKey::generate(&mut rand::rng()).verifying_key();
-        let results = verifier.verify_sd_kbt_batch(&[(&sd_kbt, &params, Some(&holder_verifying_key_bis)), (&sd_kbt, &params, None)], &cks);
+        let results = verifier.verify_sd_kbt_batch(&[(&sd_kbt, &params, Some(&cnf(&holder_verifying_key_bis))), (&sd_kbt, &params, None)], &cks);
         std::assert_matches!(results.as_slice(), [Err(SdCwtVerifierError::UnexpectedKeyConfirmation), Ok(_)]);
 
         assert!(verifier.verify_sd_kbt_batch(&[], &cks).is_empty());
@@ -804,7 +835,7 @@ mod tests {
             expected_subject: "sub-a",
             ..Default::default()
         };
-        verifier.verify_sd_kbt(&sd_kbt, &base, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &base, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
 
         // === verify SD-CWT subject
         // ok when same
@@ -812,14 +843,14 @@ mod tests {
             expected_subject: "sub-a",
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // fail when mismatch
         let params = VerifierParams {
             expected_subject: "sub-b",
             ..base
         };
         std::assert_matches!(
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks),
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks),
             Err(SdCwtVerifierError::SubMismatch { expected, actual })
             if expected == "sub-b" && actual == "sub-a"
         );
@@ -830,14 +861,14 @@ mod tests {
             expected_issuer: Some("iss-a"),
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // fail when mismatch
         let params = VerifierParams {
             expected_issuer: Some("iss-b"),
             ..base
         };
         std::assert_matches!(
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks),
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks),
             Err(SdCwtVerifierError::IssuerMismatch { expected, actual })
             if expected == "iss-b" && actual == "iss-a"
         );
@@ -848,14 +879,14 @@ mod tests {
             expected_audience: Some("aud-a"),
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // fail when mismatch
         let params = VerifierParams {
             expected_audience: Some("aud-b"),
             ..base
         };
         std::assert_matches!(
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks),
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks),
             Err(SdCwtVerifierError::AudienceMismatch { expected, actual })
             if expected == "aud-b" && actual == "aud-a"
         );
@@ -866,26 +897,26 @@ mod tests {
             expected_kbt_audience: &["kbt-aud-a"],
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // ok when one of many
         let params = VerifierParams {
             expected_kbt_audience: &["kbt-aud-b", "kbt-aud-a"],
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // ok when empty (not verified)
         let params = VerifierParams {
             expected_kbt_audience: &[],
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // fail when mismatch
         let params = VerifierParams {
             expected_kbt_audience: &["kbt-aud-b"],
             ..base
         };
         std::assert_matches!(
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks),
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks),
             Err(SdCwtVerifierError::KbtAudienceMismatch { expected, actual })
             if expected == ["kbt-aud-b"] && actual == "kbt-aud-a"
         );
@@ -896,14 +927,14 @@ mod tests {
             expected_cnonce: Some(b"kbt-cnonce-a"),
             ..base
         };
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks).unwrap();
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks).unwrap();
         // fail when mismatch
         let params = VerifierParams {
             expected_cnonce: Some(b"kbt-cnonce-b"),
             ..base
         };
         std::assert_matches!(
-        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_verifying_key), &cks),
+        verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_verifying_key)), &cks),
             Err(SdCwtVerifierError::CnonceMismatch { expected, actual })
             if expected == b"kbt-cnonce-b" && actual == b"kbt-cnonce-a"
         );
@@ -997,14 +1028,14 @@ mod tests {
 
         let sd_kbt = present(cbor!({ sd!(CWT_CLAIM_EXPIRES_AT) => 1 }).unwrap());
         let err = verifier
-            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
             .unwrap_err();
         std::assert_matches!(err, SdCwtVerifierError::MustNotBeRedacted(crate::spec::SdCwtClaim::Int(CWT_CLAIM_EXPIRES_AT)));
 
         // only applies to the root of the payload
         let sd_kbt = present(cbor!({ "nested" => { sd!(CWT_CLAIM_EXPIRES_AT) => 1 } }).unwrap());
         verifier
-            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
             .unwrap();
     }
 
@@ -1088,7 +1119,7 @@ mod tests {
         // undisclosed claims are removed
         let verifier = HybridVerifier::<Value, NoClaims>::default();
         let verified = verifier
-            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
             .unwrap();
         assert_eq!(verified.claimset.unwrap(), cbor!({ "array" => ["c"] }).unwrap());
     }
@@ -1260,7 +1291,7 @@ mod tests {
 
         let verifier = HybridVerifier::<CustomTokenClaims, NoClaims>::default();
         let err = verifier
-            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+            .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
             .unwrap_err();
         std::assert_matches!(err, SdCwtVerifierError::OrphanDisclosure);
     }
@@ -1302,7 +1333,7 @@ mod tests {
                 expected_cnonce: Some(b"bbb"),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::CnonceMismatch { actual, expected } if expected == b"bbb" && actual == b"aaa");
         }
 
@@ -1323,7 +1354,7 @@ mod tests {
                 expected_cnonce: Some(b"cnonce"),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::CnonceMismatch { actual, expected } if expected == b"cnonce" && actual.is_empty());
         }
 
@@ -1338,13 +1369,13 @@ mod tests {
             // disclosed
             let (cks, sd_kbt, ..) = generate_sd_kbt(issuer_params.clone(), default_holder_params::<NoClaims>(), &holder_signing_key);
             verifier
-                .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+                .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
                 .unwrap();
             let params = VerifierParams {
                 expected_subject: "bbb",
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::SubMismatch { actual, expected } if &expected == "bbb" && actual == SUBJECT);
 
             // not disclosed
@@ -1352,7 +1383,7 @@ mod tests {
             holder_params.presentation = Presentation::None;
             let (cks, sd_kbt, ..) = generate_sd_kbt(issuer_params, holder_params, &holder_signing_key);
             let err = verifier
-                .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+                .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
                 .unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::SubMismatch { actual, expected } if expected == SUBJECT && actual.is_empty());
         }
@@ -1371,7 +1402,7 @@ mod tests {
                 expected_subject: "bbb",
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::SubMismatch { actual, expected } if &expected == "bbb" && &actual == "aaa");
         }
 
@@ -1389,7 +1420,7 @@ mod tests {
                 expected_audience: Some("bbb"),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::AudienceMismatch { actual, expected } if &expected == "bbb" && &actual == "aaa");
         }
 
@@ -1407,7 +1438,7 @@ mod tests {
                 expected_audience: Some("bbb"),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::AudienceMismatch { actual, expected } if &expected == "bbb" && actual.is_empty());
         }
 
@@ -1427,7 +1458,7 @@ mod tests {
                 expected_kbt_audience: &["bbb"],
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::KbtAudienceMismatch { actual, expected } if expected == ["bbb"] && &actual == "aaa");
         }
 
@@ -1445,7 +1476,7 @@ mod tests {
                 expected_issuer: Some("bbb"),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::IssuerMismatch { actual, expected } if &expected == "bbb" && &actual == "aaa");
         }
     }
@@ -1469,7 +1500,7 @@ mod tests {
                 artificial_time: Some(later),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::TimeError(CwtTimeError::Expired));
         }
 
@@ -1488,7 +1519,7 @@ mod tests {
                 artificial_time: Some(past),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::TimeError(CwtTimeError::ClockDrift));
         }
 
@@ -1507,7 +1538,7 @@ mod tests {
                 artificial_time: Some(past),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::TimeError(CwtTimeError::NotValidYet));
         }
 
@@ -1532,7 +1563,7 @@ mod tests {
                 artificial_time: Some(later),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::TimeError(CwtTimeError::Expired));
         }
 
@@ -1553,7 +1584,7 @@ mod tests {
             let verifier = HybridVerifier::<Value, NoClaims>::default();
             // the Holder caps the SD-KBT expiry to the SD-CWT one
             let verified = verifier
-                .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+                .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
                 .unwrap();
             assert!(verified.payload.expiration.is_some());
             assert_eq!(verified.payload.expiration, verified.sd_cwt().payload.expiration);
@@ -1598,7 +1629,7 @@ mod tests {
                 params.iat_or_cti = iat_or_cti;
                 let (cks, sd_kbt, ..) = generate_sd_kbt(default_issuer_params(None::<Value>, &holder_signing_key), params, &holder_signing_key);
                 let verified = verifier
-                    .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+                    .verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
                     .unwrap();
                 verified.payload
             };
@@ -1637,7 +1668,7 @@ mod tests {
                 artificial_time: Some(past),
                 ..verifier_params()
             };
-            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks).unwrap_err();
+            let err = verifier.verify_sd_kbt(&sd_kbt, &params, Some(&cnf(&holder_signing_key.verifying_key())), &cks).unwrap_err();
             std::assert_matches!(err, SdCwtVerifierError::TimeError(CwtTimeError::NotValidYet));
         }
     }
@@ -1649,7 +1680,7 @@ mod tests {
     ) -> Result<KbtCwtVerified<T, U>, SdCwtVerifierError<Infallible>> {
         let (cks, sd_kbt, ..) = generate_sd_kbt(issuer_params.clone(), holder_params, holder_signing_key);
         let verifier = HybridVerifier::<T, U>::default();
-        verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&holder_signing_key.verifying_key()), &cks)
+        verifier.verify_sd_kbt(&sd_kbt, &verifier_params(), Some(&cnf(&holder_signing_key.verifying_key())), &cks)
     }
 
     #[allow(clippy::type_complexity)]
@@ -1671,6 +1702,10 @@ mod tests {
     }
 
     const SUBJECT: &str = "https://example.com/u/alice.smith";
+
+    fn cnf(holder_verifying_key: &ed25519_dalek::VerifyingKey) -> KeyConfirmation {
+        KeyConfirmation::try_from(holder_verifying_key).unwrap()
+    }
 
     fn verifier_params<'a>() -> VerifierParams<'a> {
         VerifierParams {
@@ -1733,7 +1768,6 @@ mod tests {
                     KbtUnprotectedClaims = NoClaims,
                     KbtPayloadClaims = NoClaims,
                     Error = std::convert::Infallible,
-                    HolderVerifier = ed25519_dalek::VerifyingKey,
                 >,
         >,
     ) {
@@ -1833,7 +1867,6 @@ pub mod test_utils {
 
     impl<T: Select, U: CustomClaims> Verifier for HybridVerifier<T, U> {
         type Error = std::convert::Infallible;
-        type HolderVerifier = ed25519_dalek::VerifyingKey;
         type IssuerProtectedClaims = NoClaims;
         type IssuerUnprotectedClaims = NoClaims;
         type IssuerPayloadClaims = T;
@@ -1929,7 +1962,7 @@ mod backward {
             },
             ..Default::default()
         };
-        verifier.verify_sd_kbt(sd_kbt, &params, Some(&holder_signing_key.verifying_key()), &cks)?;
+        verifier.verify_sd_kbt(sd_kbt, &params, Some(&(&holder_signing_key.verifying_key()).try_into()?), &cks)?;
 
         Ok(())
     }

@@ -24,7 +24,7 @@ test-vectors = []
 
 [dependencies]
 esdicawt-spec.workspace = true
-cose-key = { workspace = true, features = ["keyset"] }
+cose-key = { workspace = true, features = ["keyset", "thumbprint"] }
 signature = { workspace = true, features = ["alloc", "digest"] }
 digest.workspace = true
 rand_core = { workspace = true }

@@ -361,8 +361,8 @@ let verified = verifier.verify_sd_kbt(
         expected_kbt_audience: &["https://verifier.example/app"],
         ..Default::default()
     },
-    Some(&holder_verifying_key), // optional: proves possession of the Holder key
-    &cks,                        // issuer key set
+    Some(&holder_cnf), // optional `KeyConfirmation` of the expected Holder, e.g. `(&holder_verifying_key).try_into()?`
+    &cks,              // issuer key set
 )?;
 
 assert_eq!(verified.claimset.as_ref().unwrap().license, "ABCD-123456");
@@ -370,7 +370,7 @@ assert_eq!(verified.query(vec!["passed".into()].into())?, Some(cbor!(true).unwra
 assert_eq!(verified.query(vec!["dates".into(), 1usize.into()].into())?, Some(cbor!(1612498440).unwrap()));
 ```
 
-Checks both signatures, the digests against the disclosures, and the time claims, then rebuilds the claimset. Also available: `shallow_verify_sd_kbt` (signatures and time claims only, skips the expensive claimset rebuild, takes `ShallowVerifierParams`), `verify_sd_kbt_batch`, and `verify_sd_kbt_with_status` (`VerifierWithStatus`, feature `status`, async).
+Checks both signatures (the SD-KBT one with the `cnf` key of the SD-CWT, whose 'alg' has to be the SD-KBT's), the digests against the disclosures, and the time claims, then rebuilds the claimset. Also available: `shallow_verify_sd_kbt` (signatures and time claims only, skips the expensive claimset rebuild, takes `ShallowVerifierParams`), `verify_sd_kbt_batch`, and `verify_sd_kbt_with_status` (`VerifierWithStatus`, feature `status`, async).
 
 `expected_kbt_audience` is a list; the SD-KBT `aud` must equal one of them, and an empty list accepts any.
 
@@ -399,18 +399,17 @@ On the Issuer/Holder side a query resolves redacted claims through the disclosur
 
 Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `Ed448Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, `MlDsa44Issuer`, `MlDsa65Issuer`, `MlDsa87Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and the matching `...Holder`s, generic over the SD-CWT payload claims, the hasher and the SD-KBT payload claims (`<P, H, KP, ...>`). An Ed448 signing key is not a `signature::Keypair`: put the issuer's key in a `CoseKeySet` with `CoseKeySet::builder().with(&signing_key.verifying_key())`. For any other signer, and for `Verifier`, you implement the traits for your key types.
 
-Keys are bound to their COSE encoding by two traits: `CoseSigner` (the signature type and the 'alg' of the tokens it signs) and `CoseVerifier` (the signature type it checks). `vendor` implements them for the RustCrypto keys of the enabled features; a key of your own needs them before it can be an `Issuer`/`Holder` signer or a `Verifier`'s `HolderVerifier`. The rest is mostly associated types:
+Keys are bound to their COSE encoding by two traits: `CoseSigner` (the signature type and the 'alg' of the tokens it signs) and `CoseVerifier` (the signature type it checks). `vendor` implements them for the RustCrypto keys of the enabled features; a key of your own needs them before it can be an `Issuer`/`Holder` signer. A `Verifier` is not tied to any key type: it checks the SD-KBT with the holder's `KeyConfirmation` and takes the expected one, if any, as a `&KeyConfirmation`. The rest is mostly associated types:
 
 ```rust,ignore
 use esdicawt::{Verifier, spec::{CustomClaims, NoClaims, Select}};
 
-pub struct Ed25519Verifier<T: Select, U: CustomClaims = NoClaims> {
+pub struct MyVerifier<T: Select, U: CustomClaims = NoClaims> {
     _marker: core::marker::PhantomData<(T, U)>,
 }
 
-impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
+impl<T: Select, U: CustomClaims> Verifier for MyVerifier<T, U> {
     type Error = std::convert::Infallible;
-    type HolderVerifier = ed25519_dalek::VerifyingKey;
     type IssuerProtectedClaims = NoClaims;
     type IssuerUnprotectedClaims = NoClaims;
     type IssuerPayloadClaims = T;
@@ -420,7 +419,7 @@ impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
 }
 ```
 
-That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`. An Ed25519 `Verifier` is in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
+That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`. A `Verifier` is in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
 
 ## Draft conformance
 
