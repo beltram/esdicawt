@@ -198,7 +198,7 @@ pub trait Issuer {
         &self,
         csprng: &mut dyn rand_core::CryptoRng,
         params: IssuerParams<'_, Self::PayloadClaims, Self::ProtectedClaims, Self::UnprotectedClaims>,
-    ) -> Result<SdCwtIssued<Self::PayloadClaims, <Self as Issuer>::Hasher, Self::ProtectedClaims, Self::UnprotectedClaims>, SdCwtIssuerError<<Self as Issuer>::Error>> {
+    ) -> Result<SdCwtIssued<Self::PayloadClaims, Self::ProtectedClaims, Self::UnprotectedClaims>, SdCwtIssuerError<<Self as Issuer>::Error>> {
         let sign1 = self.issue_raw_cwt(csprng, params)?;
         Ok(SdCwtIssued::from_cbor_bytes(&sign1)?)
     }
@@ -252,7 +252,7 @@ mod tests {
         let (sd_cwt, _) = issue(Some(payload));
 
         let sd_cwt_bytes = sd_cwt.to_cbor_bytes().unwrap();
-        let sd_cwt_2 = SdCwtIssued::<CustomTokenClaims, sha2::Sha256>::from_cbor_bytes(&sd_cwt_bytes).unwrap();
+        let sd_cwt_2 = SdCwtIssued::<CustomTokenClaims>::from_cbor_bytes(&sd_cwt_bytes).unwrap();
         assert_eq!(sd_cwt.to_cbor_bytes().unwrap(), sd_cwt_2.to_cbor_bytes().unwrap());
 
         // is a valid CWT
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(cnf, holder_sk.verifying_key());
     }
 
-    fn issue<T: Select>(payload: Option<T>) -> (SdCwtIssued<T, sha2::Sha256>, ed25519_dalek::SigningKey) {
+    fn issue<T: Select>(payload: Option<T>) -> (SdCwtIssued<T>, ed25519_dalek::SigningKey) {
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let issuer = Ed25519Issuer::<_>::new(issuer_signing_key);

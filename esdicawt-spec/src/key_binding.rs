@@ -16,14 +16,13 @@ mod kbt_unprotected_codec;
 #[derive(Debug, Clone)]
 pub struct KbtCwt<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
     PayloadClaims: CustomClaims = NoClaims,
     IssuerProtectedClaims: CustomClaims = NoClaims,
     IssuerUnprotectedClaims: CustomClaims = NoClaims,
     ProtectedClaims: CustomClaims = NoClaims,
     UnprotectedClaims: CustomClaims = NoClaims,
 > {
-    pub protected: InlinedCbor<KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims>>,
+    pub protected: InlinedCbor<KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims>>,
     pub unprotected: KbtUnprotected<UnprotectedClaims>,
     pub payload: InlinedCbor<KbtPayload<PayloadClaims>>,
     pub signature: serde_bytes::ByteBuf,
@@ -31,13 +30,12 @@ pub struct KbtCwt<
 
 impl<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
     PayloadClaims: CustomClaims,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     ProtectedClaims: CustomClaims,
     UnprotectedClaims: CustomClaims,
-> PartialEq for KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
+> PartialEq for KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
 {
     fn eq(&self, other: &Self) -> bool {
         self.protected.eq(&other.protected) && self.unprotected.eq(&other.unprotected) && self.payload.eq(&other.payload) && self.signature.eq(&other.signature)
@@ -45,21 +43,15 @@ impl<
 }
 
 #[derive(Debug, Clone)]
-pub struct KbtProtected<
-    IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
-    IssuerProtectedClaims: CustomClaims,
-    IssuerUnprotectedClaims: CustomClaims,
-    Extra: CustomClaims,
-> {
+pub struct KbtProtected<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> {
     pub alg: Algorithm,
     /// See https://datatracker.ietf.org/doc/html/rfc9528#section-3.5.3.1
-    pub kcwt: SdCwtIssued<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>,
+    pub kcwt: SdCwtIssued<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims>,
     pub extra: Option<Extra>,
 }
 
-impl<IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> PartialEq
-    for KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
+impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> PartialEq
+    for KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
 {
     fn eq(&self, other: &Self) -> bool {
         self.alg.eq(&other.alg) && self.kcwt.eq(&other.kcwt) && self.extra.eq(&other.extra)
@@ -110,13 +102,12 @@ impl IatOrCti {
 
 impl<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     ProtectedClaims: CustomClaims,
     UnprotectedClaims: CustomClaims,
     PayloadClaims: CustomClaims,
-> KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
+> KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
 {
     pub fn sd_cwt_payload(&self) -> EsdicawtSpecResult<&SdPayload<IssuerPayloadClaims>> {
         self.protected.to_value()?.kcwt.payload.to_value()
@@ -136,13 +127,12 @@ impl<
 
 impl<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     ProtectedClaims: CustomClaims,
     UnprotectedClaims: CustomClaims,
     PayloadClaims: CustomClaims,
-> KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
+> KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
 {
     /// Iterates through all the disclosed claims in this SD-KBT
     pub fn walk_disclosed_claims(&self) -> EsdicawtSpecResult<DisclosedClaims<'_>> {
@@ -164,15 +154,14 @@ mod tests {
     #[allow(dead_code)]
     fn should_be_comparable<
         IssuerPayloadClaims: Select,
-        Hasher: digest::Digest + Clone,
         IssuerProtectedClaims: CustomClaims,
         IssuerUnprotectedClaims: CustomClaims,
         ProtectedClaims: CustomClaims,
         UnprotectedClaims: CustomClaims,
         PayloadClaims: CustomClaims,
     >(
-        a: KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>,
-        b: KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>,
+        a: KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>,
+        b: KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>,
     ) -> bool {
         a == b
     }

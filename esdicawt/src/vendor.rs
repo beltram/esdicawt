@@ -169,20 +169,18 @@ use vendor_issuer;
 /// * `IPC`, `IUC`: the custom claims of the SD-CWT protected and unprotected headers
 /// * `KPC`, `KUC`: the custom claims of the SD-KBT protected and unprotected headers
 macro_rules! vendor_holder {
-    ($(#[$meta:meta])* $name:ident, signer: $signer:ty, verifier: $verifier:ty, default_hasher: $hasher:ty) => {
+    ($(#[$meta:meta])* $name:ident, signer: $signer:ty, verifier: $verifier:ty) => {
         $crate::vendor::vendor_holder!(
             $(#[$meta])* $name,
             signer: $signer,
             verifier: $verifier,
-            default_hasher: $hasher,
             verifying_key: |signing_key: &$signer| <$verifier>::from(signature::Keypair::verifying_key(signing_key))
         );
     };
-    ($(#[$meta:meta])* $name:ident, signer: $signer:ty, verifier: $verifier:ty, default_hasher: $hasher:ty, verifying_key: $verifying_key:expr) => {
+    ($(#[$meta:meta])* $name:ident, signer: $signer:ty, verifier: $verifier:ty, verifying_key: $verifying_key:expr) => {
         $(#[$meta])*
         pub struct $name<
             P,
-            H = $hasher,
             KP = $crate::spec::NoClaims,
             IPC = $crate::spec::NoClaims,
             IUC = $crate::spec::NoClaims,
@@ -190,7 +188,6 @@ macro_rules! vendor_holder {
             KUC = $crate::spec::NoClaims,
         > where
             P: $crate::spec::Select,
-            H: $crate::vendor::SdHasher,
             KP: $crate::spec::CustomClaims,
             IPC: $crate::spec::CustomClaims,
             IUC: $crate::spec::CustomClaims,
@@ -199,13 +196,12 @@ macro_rules! vendor_holder {
         {
             signing_key: $signer,
             verifying_key: $verifier,
-            _marker: core::marker::PhantomData<fn() -> (P, H, KP, IPC, IUC, KPC, KUC)>,
+            _marker: core::marker::PhantomData<fn() -> (P, KP, IPC, IUC, KPC, KUC)>,
         }
 
-        impl<P, H, KP, IPC, IUC, KPC, KUC> $crate::Holder for $name<P, H, KP, IPC, IUC, KPC, KUC>
+        impl<P, KP, IPC, IUC, KPC, KUC> $crate::Holder for $name<P, KP, IPC, IUC, KPC, KUC>
         where
             P: $crate::spec::Select,
-            H: $crate::vendor::SdHasher,
             KP: $crate::spec::CustomClaims,
             IPC: $crate::spec::CustomClaims,
             IUC: $crate::spec::CustomClaims,
@@ -213,7 +209,6 @@ macro_rules! vendor_holder {
             KUC: $crate::spec::CustomClaims,
         {
             type Error = $crate::vendor::VendorError;
-            type Hasher = H;
             type Signer = $signer;
             type Verifier = $verifier;
 

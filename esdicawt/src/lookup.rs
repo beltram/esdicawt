@@ -27,8 +27,8 @@ pub fn query_encoded(salted_array: &mut SaltedArrayHashing, payload: &Value, que
     query(salted_array, payload, Query::from_cbor_bytes(query_cbor)?, hasher)
 }
 
-/// The hasher of the 'sd_alg' of a SD-CWT among the ones enabled by the features, otherwise the token's `Hasher`
-fn sd_alg_hasher<H: digest::Digest + digest::FixedOutputReset + Clone + 'static>(sd_alg: crate::spec::SdHashAlg) -> Rc<dyn digest::DynDigest> {
+/// The hasher of the 'sd_alg' of a SD-CWT among the ones enabled by the features
+fn sd_alg_hasher(sd_alg: crate::spec::SdHashAlg) -> EsdicawtSpecResult<Rc<dyn digest::DynDigest>> {
     #[cfg(any(
         feature = "ed25519",
         feature = "ed448",
@@ -40,10 +40,12 @@ fn sd_alg_hasher<H: digest::Digest + digest::FixedOutputReset + Clone + 'static>
         feature = "ml-dsa-87"
     ))]
     if let Some(hasher) = crate::default_digest(sd_alg) {
-        return hasher;
+        return Ok(hasher);
     }
-    let _ = sd_alg;
-    Rc::new(H::new())
+    Err(EsdicawtSpecError::DigestError {
+        reason: "no hasher for it is enabled by the features".into(),
+        alg: sd_alg,
+    })
 }
 
 // recursion is as deep as the query is long
@@ -231,11 +233,11 @@ mod tests {
         }
     }
 
-    /// The disclosures are hashed with the 'sd_alg' of the SD-CWT (SHA-256), not with the type's Hasher
+    /// The disclosures are hashed with the 'sd_alg' of the SD-CWT (SHA-256)
     #[test]
     fn should_query_with_the_sd_alg_hasher() {
         let (sd_cwt, ..) = new_sd_cwt(cbor!({ sd!("a") => "b", "array" => [sd!("c")] }).unwrap());
-        let sd_cwt = SdCwtIssued::<Value, sha2::Sha512>::from_cbor_bytes(&sd_cwt.to_cbor_bytes().unwrap()).unwrap();
+        let sd_cwt = SdCwtIssued::<Value>::from_cbor_bytes(&sd_cwt.to_cbor_bytes().unwrap()).unwrap();
         assert_eq!(sd_cwt.query(vec!["a".into()].into()).unwrap(), Some(cbor!("b").unwrap()));
         assert_eq!(sd_cwt.query(vec!["array".into(), QueryElement::Index(0)].into()).unwrap(), Some(cbor!("c").unwrap()));
     }
@@ -253,7 +255,7 @@ mod tests {
         }
     }
 
-    fn new_sd_cwt<T: Select>(payload: T) -> (SdCwtIssued<T, sha2::Sha256>, ed25519_dalek::SigningKey, ed25519_dalek::VerifyingKey) {
+    fn new_sd_cwt<T: Select>(payload: T) -> (SdCwtIssued<T>, ed25519_dalek::SigningKey, ed25519_dalek::VerifyingKey) {
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
 
@@ -284,7 +286,7 @@ mod tests {
         (sd_cwt, holder_signing_key, *issuer_signing_key.as_ref())
     }
 
-    fn present_sd_kbt<T: Select>(sd_cwt: &[u8], holder_signing_key: ed25519_dalek::SigningKey, issuer_verifying_key: ed25519_dalek::VerifyingKey) -> KbtCwt<T, sha2::Sha256> {
+    fn present_sd_kbt<T: Select>(sd_cwt: &[u8], holder_signing_key: ed25519_dalek::SigningKey, issuer_verifying_key: ed25519_dalek::VerifyingKey) -> KbtCwt<T> {
         let holder = Ed25519Holder::<_>::new(holder_signing_key);
 
         let holder_params = HolderParams {
@@ -358,7 +360,7 @@ mod backward {
     #[test]
     fn should_work_with_snapshots() {
         for snapshot in SdKbtSnapshots::iter() {
-            let sd_kbt = KbtCwt::<CustomTokenClaims, sha2::Sha256>::from_cbor_bytes(&snapshot.sd_kbt()).unwrap();
+            let sd_kbt = KbtCwt::<CustomTokenClaims>::from_cbor_bytes(&snapshot.sd_kbt()).unwrap();
             match snapshot {
                 #[cfg(feature = "backward")]
                 SdKbtSnapshots::FullDraft08 => sd_kbt_queries(&sd_kbt),
@@ -369,7 +371,7 @@ mod backward {
             .unwrap();
         }
         for snapshot in SdCwtSnapshots::iter() {
-            let sd_cwt = SdCwtIssued::<CustomTokenClaims, sha2::Sha256>::from_cbor_bytes(&snapshot.sd_cwt()).unwrap();
+            let sd_cwt = SdCwtIssued::<CustomTokenClaims>::from_cbor_bytes(&snapshot.sd_cwt()).unwrap();
             match snapshot {
                 #[cfg(feature = "backward")]
                 SdCwtSnapshots::FullDraft08 => sd_cwt_queries(&sd_cwt),

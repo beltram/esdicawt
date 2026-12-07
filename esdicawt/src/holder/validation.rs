@@ -315,7 +315,7 @@ mod tests {
         let issuer_params = default_issuer_params(&holder_signing_key, Some(payload));
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params.clone()).unwrap().to_cbor_bytes().unwrap();
 
-        let sd_cwt_tagged = SdCwtIssued::<Value, sha2::Sha256>::from_cbor_bytes(&sd_cwt).unwrap();
+        let sd_cwt_tagged = SdCwtIssued::<Value>::from_cbor_bytes(&sd_cwt).unwrap();
 
         // remove disclosure of the map
         let mut sd_cwt = sd_cwt_tagged.clone();
@@ -430,7 +430,7 @@ mod tests {
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap();
         holder.verify_sd_cwt(&sd_cwt, Default::default(), &issuer_verifying_key).unwrap();
 
-        let sd_cwt_tagged = SdCwtIssued::<Value, sha2::Sha256>::from_cbor_bytes(&sd_cwt).unwrap();
+        let sd_cwt_tagged = SdCwtIssued::<Value>::from_cbor_bytes(&sd_cwt).unwrap();
         let decoys = sd_cwt_tagged
             .disclosures()
             .unwrap()
@@ -465,7 +465,7 @@ mod tests {
         let issuer_params = default_issuer_params(&holder_signing_key, Some(payload));
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap();
 
-        let mut sd_cwt_tagged = SdCwtIssued::<Value, sha2::Sha256>::from_cbor_bytes(&sd_cwt).unwrap();
+        let mut sd_cwt_tagged = SdCwtIssued::<Value>::from_cbor_bytes(&sd_cwt).unwrap();
 
         // duplicate a disclosure
         let disclosures = sd_cwt_tagged.disclosures_mut().unwrap();

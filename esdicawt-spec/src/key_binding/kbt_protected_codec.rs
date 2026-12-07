@@ -5,8 +5,8 @@ use serde::ser::SerializeMap;
 use super::KbtProtected;
 use crate::{COSE_HEADER_KCWT, CWT_CLAIM_ALG, CWT_MEDIA_TYPE, CustomClaims, CwtAny, MEDIA_TYPE_KB_CWT, Select, issuance::SdCwtIssued};
 
-impl<IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> serde::Serialize
-    for KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
+impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> serde::Serialize
+    for KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::Error as _;
@@ -38,17 +38,17 @@ impl<IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerProtecte
     }
 }
 
-impl<'de, IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims>
-    serde::Deserialize<'de> for KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
+impl<'de, IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> serde::Deserialize<'de>
+    for KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct KbtProtectedVisitor<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>(
-            std::marker::PhantomData<(IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra)>,
+        struct KbtProtectedVisitor<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>(
+            std::marker::PhantomData<(IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra)>,
         );
-        impl<'de, IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims>
-            serde::de::Visitor<'de> for KbtProtectedVisitor<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
+        impl<'de, IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> serde::de::Visitor<'de>
+            for KbtProtectedVisitor<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
         {
-            type Value = KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>;
+            type Value = KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>;
 
             fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
                 write!(formatter, "a sd-protected CWT")
@@ -72,12 +72,12 @@ impl<'de, IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerPro
                             }
                             Ok(COSE_HEADER_KCWT) => {
                                 let issuer_sd_cwt = v
-                                    .deserialized::<SdCwtIssued<_, _, _, _>>()
+                                    .deserialized::<SdCwtIssued<_, _, _>>()
                                     .map_err(|value| A::Error::custom(format!("'issuer-sd-cwt' is not a sd-cwt-presentation: {value:?}")));
 
                                 #[cfg(feature = "backward")]
                                 let issuer_sd_cwt = issuer_sd_cwt.or_else(|_| {
-                                    v.deserialized::<crate::inlined_cbor::InlinedCbor<SdCwtIssued<_, _, _, _>>>()
+                                    v.deserialized::<crate::inlined_cbor::InlinedCbor<SdCwtIssued<_, _, _>>>()
                                         .map_err(|value| A::Error::custom(format!("'issuer-sd-cwt' is not a sd-cwt-presentation: {value:?}")))?
                                         .try_into_value()
                                         .map_err(A::Error::custom)
@@ -114,12 +114,12 @@ impl<'de, IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerPro
     }
 }
 
-impl<IssuerPayloadClaims: Select, Hasher: digest::Digest + Clone, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims>
-    TryFrom<KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>> for coset::Header
+impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims>
+    TryFrom<KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>> for coset::Header
 {
     type Error = Box<dyn core::error::Error>;
 
-    fn try_from(kbtp: KbtProtected<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>) -> Result<Self, Self::Error> {
+    fn try_from(kbtp: KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>) -> Result<Self, Self::Error> {
         let mut builder = coset::HeaderBuilder::new();
 
         // map alg
