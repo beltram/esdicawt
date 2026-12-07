@@ -22,45 +22,40 @@ pub fn iana_alg(alg: Option<&coset::Algorithm>) -> Result<iana::Algorithm, Signa
     })
 }
 
-pub fn validate_signature(
-    alg: &iana::Algorithm,
-    #[allow(unused_variables)] tbs: &[u8],
-    #[allow(unused_variables)] signature: &[u8],
-    cks: &cose_key::keyset::CoseKeySet,
-) -> Result<(), SignatureVerifierError> {
-    /// Decodes the signature and the key in their RustCrypto types, then verifies the signature
-    #[allow(unused_macros)]
-    macro_rules! verify {
-        ($key:expr, $verifier:ty, $signature:ty) => {{
-            use signature::Verifier as _;
-            let signature = <$signature>::try_from(signature)?;
-            let verifier = <$verifier>::try_from($key)?;
-            return Ok(verifier.verify(tbs, &signature)?);
-        }};
+/// Verifies the signature with the keys of `cks` which could have produced it, among the ones of the token's 'alg'
+#[cfg(any(
+    feature = "ed25519",
+    feature = "ed448",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa-44",
+    feature = "ml-dsa-65",
+    feature = "ml-dsa-87"
+))]
+#[allow(clippy::ptr_arg)] // `CoseKeySet` verifies `Vec<u8>` signatures
+pub fn validate_signature(alg: &iana::Algorithm, tbs: &[u8], signature: &Vec<u8>, cks: &cose_key::keyset::CoseKeySet) -> Result<(), SignatureVerifierError> {
+    // without a key of the advertised algorithm, the issuer is unknown: some algorithms share a signature length (e.g.
+    // Ed25519 & P-256) so this is checked before the CoseKeySet tries all the keys matching that length
+    if !cks.signature_candidates(signature).any(|key| key.alg() == Some(*alg)) {
+        return Err(SignatureVerifierError::NoSigner);
     }
+    Ok(signature::Verifier::verify(cks, tbs, signature)?)
+}
 
-    for key in cks.find_keys(alg) {
-        match (alg, key.crv()) {
-            #[cfg(feature = "ed25519")]
-            (iana::Algorithm::EdDSA, Some(iana::EllipticCurve::Ed25519)) => verify!(key, ed25519_dalek::VerifyingKey, ed25519_dalek::Signature),
-            #[cfg(feature = "ed448")]
-            (iana::Algorithm::EdDSA, Some(iana::EllipticCurve::Ed448)) => verify!(key, ed448_goldilocks::VerifyingKey, ed448_goldilocks::Signature),
-            #[cfg(feature = "p256")]
-            (iana::Algorithm::ES256, Some(iana::EllipticCurve::P_256)) => verify!(key, p256::ecdsa::VerifyingKey, p256::ecdsa::Signature),
-            #[cfg(feature = "p384")]
-            (iana::Algorithm::ES384, Some(iana::EllipticCurve::P_384)) => verify!(key, p384::ecdsa::VerifyingKey, p384::ecdsa::Signature),
-            #[cfg(feature = "p521")]
-            (iana::Algorithm::ES512, Some(iana::EllipticCurve::P_521)) => verify!(key, p521::ecdsa::VerifyingKey, p521::ecdsa::Signature),
-            // ML-DSA keys have no curve, their algorithm says it all
-            #[cfg(feature = "ml-dsa-44")]
-            (iana::Algorithm::ML_DSA_44, None) => verify!(key, ml_dsa::VerifyingKey<ml_dsa::MlDsa44>, ml_dsa::Signature<ml_dsa::MlDsa44>),
-            #[cfg(feature = "ml-dsa-65")]
-            (iana::Algorithm::ML_DSA_65, None) => verify!(key, ml_dsa::VerifyingKey<ml_dsa::MlDsa65>, ml_dsa::Signature<ml_dsa::MlDsa65>),
-            #[cfg(feature = "ml-dsa-87")]
-            (iana::Algorithm::ML_DSA_87, None) => verify!(key, ml_dsa::VerifyingKey<ml_dsa::MlDsa87>, ml_dsa::Signature<ml_dsa::MlDsa87>),
-            _ => {}
-        }
-    }
+/// Without an algorithm feature, no signature can be verified
+#[cfg(not(any(
+    feature = "ed25519",
+    feature = "ed448",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa-44",
+    feature = "ml-dsa-65",
+    feature = "ml-dsa-87"
+)))]
+#[allow(clippy::ptr_arg)]
+pub fn validate_signature(_alg: &iana::Algorithm, _tbs: &[u8], _signature: &Vec<u8>, _cks: &cose_key::keyset::CoseKeySet) -> Result<(), SignatureVerifierError> {
     Err(SignatureVerifierError::NoSigner)
 }
 
