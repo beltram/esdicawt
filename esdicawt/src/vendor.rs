@@ -1,7 +1,7 @@
 //! Off-the-shelf implementations backed by the RustCrypto crates, each one behind the feature of its algorithm.
 //!
-//! It provides [`Issuer`](crate::Issuer)s, [`Holder`](crate::Holder)s, and the [`CoseSigner`](crate::CoseSigner) /
-//! [`CoseVerifier`](crate::CoseVerifier) implementations of their keys.
+//! It provides [`Issuer`](crate::Issuer)s, [`Holder`](crate::Holder)s, a [`Verifier`](crate::Verifier), `StatusListIssuer`s
+//! (feature "status"), and the [`CoseSigner`](crate::CoseSigner) / [`CoseVerifier`](crate::CoseVerifier) implementations of their keys.
 //!
 //! The crate is crypto agnostic: implementing those traits yourself remains the way to plug any other signer.
 
@@ -18,10 +18,20 @@ mod p384;
 #[cfg(feature = "p521")]
 mod p521;
 
+#[cfg(all(feature = "ed448", feature = "status"))]
+pub use ed448::Ed448StatusListIssuer;
 #[cfg(feature = "ed448")]
 pub use ed448::{Ed448Holder, Ed448Issuer};
+#[cfg(all(feature = "ed25519", feature = "status"))]
+pub use ed25519::Ed25519StatusListIssuer;
 #[cfg(feature = "ed25519")]
 pub use ed25519::{Ed25519Holder, Ed25519Issuer};
+#[cfg(all(feature = "ml-dsa-44", feature = "status"))]
+pub use ml_dsa::MlDsa44StatusListIssuer;
+#[cfg(all(feature = "ml-dsa-65", feature = "status"))]
+pub use ml_dsa::MlDsa65StatusListIssuer;
+#[cfg(all(feature = "ml-dsa-87", feature = "status"))]
+pub use ml_dsa::MlDsa87StatusListIssuer;
 #[cfg(any(feature = "ml-dsa-44", feature = "ml-dsa-65", feature = "ml-dsa-87"))]
 pub use ml_dsa::MlDsaVerifyingKey;
 #[cfg(feature = "ml-dsa-44")]
@@ -30,10 +40,16 @@ pub use ml_dsa::{MlDsa44Holder, MlDsa44Issuer};
 pub use ml_dsa::{MlDsa65Holder, MlDsa65Issuer};
 #[cfg(feature = "ml-dsa-87")]
 pub use ml_dsa::{MlDsa87Holder, MlDsa87Issuer};
+#[cfg(all(feature = "p256", feature = "status"))]
+pub use p256::P256StatusListIssuer;
 #[cfg(feature = "p256")]
 pub use p256::{P256Holder, P256Issuer};
+#[cfg(all(feature = "p384", feature = "status"))]
+pub use p384::P384StatusListIssuer;
 #[cfg(feature = "p384")]
 pub use p384::{P384Holder, P384Issuer};
+#[cfg(all(feature = "p521", feature = "status"))]
+pub use p521::P521StatusListIssuer;
 #[cfg(feature = "p521")]
 pub use p521::{P521Holder, P521Issuer};
 
@@ -159,6 +175,167 @@ macro_rules! vendor_issuer {
     };
 }
 use vendor_issuer;
+
+/// Declares a `StatusListIssuer` (feature "status") for a [`CoseSigner`](crate::CoseSigner), whose
+/// Status List Tokens are signed with the 'alg' of the signer
+macro_rules! vendor_status_list_issuer {
+    ($(#[$meta:meta])* $name:ident, signer: $signer:ty, default_hasher: $hasher:ty) => {
+        #[cfg(feature = "status")]
+        $(#[$meta])*
+        pub struct $name {
+            signing_key: $signer,
+        }
+
+        #[cfg(feature = "status")]
+        impl $name {
+            pub fn new(signing_key: $signer) -> Self {
+                Self { signing_key }
+            }
+
+            pub fn signer(&self) -> &$signer {
+                &self.signing_key
+            }
+
+            /// Decodes the signing key from a PKCS#8 PEM
+            #[cfg(feature = "pem")]
+            pub fn try_from_pem(pem: &str) -> Result<Self, $crate::vendor::VendorError> {
+                use pkcs8::DecodePrivateKey as _;
+                Ok(Self::new(<$signer>::from_pkcs8_pem(pem)?))
+            }
+        }
+
+        #[cfg(feature = "status")]
+        impl From<$signer> for $name {
+            fn from(signing_key: $signer) -> Self {
+                Self::new(signing_key)
+            }
+        }
+
+        #[cfg(feature = "status")]
+        impl status_list::issuer::StatusListIssuer for $name {
+            type StatusListIssuerError = $crate::vendor::VendorError;
+            type StatusListIssuerHasher = $hasher;
+            type StatusListIssuerSignature = <$signer as $crate::CoseSigner>::Signature;
+            type StatusListIssuerSigner = $signer;
+
+            fn status_list_token_signer(&self) -> &Self::StatusListIssuerSigner {
+                &self.signing_key
+            }
+
+            fn status_list_token_cwt_algorithm(&self) -> $crate::coset::iana::Algorithm {
+                $crate::CoseSigner::algorithm(&self.signing_key)
+            }
+        }
+    };
+}
+use vendor_status_list_issuer;
+
+/// The claim types of a [`SdKbtVerifier`], which holds no value of them
+type VerifierClaims<P, KP, IPC, IUC, KPC, KUC> = core::marker::PhantomData<fn() -> (P, KP, IPC, IUC, KPC, KUC)>;
+
+/// A [`Verifier`](crate::Verifier) of SD-KBTs, whatever the algorithms of the issuer and of the holder.
+///
+/// The SD-CWT is verified with the issuer keys of a `CoseKeySet` and the SD-KBT with the `cnf` key of the SD-CWT.
+/// It is generic over:
+/// * `P`: the claims of the SD-CWT payload
+/// * `KP`: the claims of the SD-KBT payload
+/// * `IPC`, `IUC`: the custom claims of the SD-CWT protected and unprotected headers
+/// * `KPC`, `KUC`: the custom claims of the SD-KBT protected and unprotected headers
+pub struct SdKbtVerifier<P, KP = crate::spec::NoClaims, IPC = crate::spec::NoClaims, IUC = crate::spec::NoClaims, KPC = crate::spec::NoClaims, KUC = crate::spec::NoClaims>(
+    VerifierClaims<P, KP, IPC, IUC, KPC, KUC>,
+)
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims;
+
+impl<P, KP, IPC, IUC, KPC, KUC> SdKbtVerifier<P, KP, IPC, IUC, KPC, KUC>
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims,
+{
+    pub const fn new() -> Self {
+        Self(core::marker::PhantomData)
+    }
+}
+
+impl<P, KP, IPC, IUC, KPC, KUC> Default for SdKbtVerifier<P, KP, IPC, IUC, KPC, KUC>
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims,
+{
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<P, KP, IPC, IUC, KPC, KUC> Clone for SdKbtVerifier<P, KP, IPC, IUC, KPC, KUC>
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims,
+{
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<P, KP, IPC, IUC, KPC, KUC> Copy for SdKbtVerifier<P, KP, IPC, IUC, KPC, KUC>
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims,
+{
+}
+
+impl<P, KP, IPC, IUC, KPC, KUC> core::fmt::Debug for SdKbtVerifier<P, KP, IPC, IUC, KPC, KUC>
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("SdKbtVerifier")
+    }
+}
+
+impl<P, KP, IPC, IUC, KPC, KUC> crate::Verifier for SdKbtVerifier<P, KP, IPC, IUC, KPC, KUC>
+where
+    P: crate::spec::Select,
+    KP: crate::spec::CustomClaims,
+    IPC: crate::spec::CustomClaims,
+    IUC: crate::spec::CustomClaims,
+    KPC: crate::spec::CustomClaims,
+    KUC: crate::spec::CustomClaims,
+{
+    type Error = VendorError;
+    type IssuerProtectedClaims = IPC;
+    type IssuerUnprotectedClaims = IUC;
+    type IssuerPayloadClaims = P;
+    type KbtPayloadClaims = KP;
+    type KbtProtectedClaims = KPC;
+    type KbtUnprotectedClaims = KUC;
+}
 
 /// Declares a [`Holder`](crate::Holder) for a [`CoseSigner`](crate::CoseSigner) whose verifying key converts into `$verifier`,
 /// or is derived by `verifying_key` for signers which do not implement [`signature::Keypair`].
@@ -324,19 +501,6 @@ mod tests {
         sd_kbt
     }
 
-    /// A relying party accepting any holder
-    struct TestVerifier;
-
-    impl crate::Verifier for TestVerifier {
-        type Error = VendorError;
-        type IssuerProtectedClaims = NoClaims;
-        type IssuerUnprotectedClaims = NoClaims;
-        type IssuerPayloadClaims = Value;
-        type KbtPayloadClaims = NoClaims;
-        type KbtProtectedClaims = NoClaims;
-        type KbtUnprotectedClaims = NoClaims;
-    }
-
     /// The whole flow, both roles using the same algorithm: issuance, presentation, then verification by a relying party
     /// which also rejects the SD-KBT when it expects another holder
     fn roundtrip<I, H>(issuer: &I, issuer_vk: &impl CoseVerifier, cks: &CoseKeySet, holder: &H, other_holder: &H, alg: iana::Algorithm, sd_alg: SdHashAlg)
@@ -354,7 +518,7 @@ mod tests {
         let sd_cwt = issue_and_verify(issuer, issuer_vk, cnf.clone(), sd_alg);
         let sd_kbt = present_and_verify(holder, &sd_cwt, cks);
 
-        let verifier = TestVerifier;
+        let verifier = SdKbtVerifier::<Value>::new();
         let params = crate::VerifierParams {
             expected_subject: "https://example.com/alice",
             expected_kbt_audience: &["https://example.com/verifier"],
@@ -366,6 +530,30 @@ mod tests {
         // the issuer's signature is checked against the CoseKeySet: another issuer's key fails it
         let (_, other_cks) = ed25519_issuer();
         assert!(crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, None, &other_cks).is_err());
+    }
+
+    /// Issues a Status List Token, then checks its algorithm and its signature against the issuer's key and `CoseKeySet`
+    #[cfg(feature = "status")]
+    fn status_list_roundtrip<S: status_list::issuer::StatusListIssuer>(issuer: &S, issuer_vk: &impl CoseVerifier, cks: &CoseKeySet, alg: iana::Algorithm) {
+        use status_list::{OauthStatus, StatusList, issuer::StatusListIssuerParams};
+
+        assert_eq!(issuer.status_list_token_cwt_algorithm(), alg);
+        let mut status_list = StatusList::<OauthStatus>::with_capacity(16, None);
+        status_list.set(3, OauthStatus::Invalid);
+        let params = StatusListIssuerParams {
+            uri: "https://example.com/statuslists/1".parse().unwrap(),
+            artificial_time: None,
+            expiry: None,
+            ttl: None,
+            key_id: None,
+        };
+        let token = issuer.issue_raw_status_list_token(&status_list, params.clone()).unwrap();
+        let sign1 = verify_sign1(&token, issuer_vk, alg);
+        crate::signature_verifier::validate_cose_sign1_signature(&sign1, cks).unwrap();
+
+        let token = issuer.issue_status_list_token(&status_list, params).unwrap();
+        assert_eq!(token.status_list.get(3), Some(OauthStatus::Invalid));
+        assert_eq!(token.status_list.get(2), Some(OauthStatus::Valid));
     }
 
     fn ed25519_issuer() -> (Ed25519Issuer<Value>, CoseKeySet) {
@@ -380,6 +568,8 @@ mod tests {
         let holder = || Ed25519Holder::<Value>::new(ed25519_dalek::SigningKey::generate(&mut rand::rng()));
         let issuer_vk = issuer.signer().verifying_key();
         roundtrip(&issuer, &issuer_vk, &cks, &holder(), &holder(), iana::Algorithm::EdDSA, SdHashAlg::Sha256);
+        #[cfg(feature = "status")]
+        status_list_roundtrip(&Ed25519StatusListIssuer::new(issuer.signer().clone()), &issuer_vk, &cks, iana::Algorithm::EdDSA);
     }
 
     #[test]
@@ -391,6 +581,8 @@ mod tests {
         let cks = CoseKeySet::builder().with(&issuer_vk).unwrap().build();
         let holder = || Ed448Holder::<Value>::new(ed448_goldilocks::SigningKey::generate_from_rng(&mut rand::rng()));
         roundtrip(&issuer, &issuer_vk, &cks, &holder(), &holder(), iana::Algorithm::EdDSA, SdHashAlg::Sha512);
+        #[cfg(feature = "status")]
+        status_list_roundtrip(&Ed448StatusListIssuer::new(issuer.signer().clone()), &issuer_vk, &cks, iana::Algorithm::EdDSA);
     }
 
     #[test]
@@ -407,6 +599,13 @@ mod tests {
             &holder(),
             iana::Algorithm::ES256,
             SdHashAlg::Sha256,
+        );
+        #[cfg(feature = "status")]
+        status_list_roundtrip(
+            &P256StatusListIssuer::new(issuer.signer().clone()),
+            issuer.signer().verifying_key(),
+            &cks,
+            iana::Algorithm::ES256,
         );
     }
 
@@ -425,6 +624,13 @@ mod tests {
             iana::Algorithm::ES384,
             SdHashAlg::Sha384,
         );
+        #[cfg(feature = "status")]
+        status_list_roundtrip(
+            &P384StatusListIssuer::new(issuer.signer().clone()),
+            issuer.signer().verifying_key(),
+            &cks,
+            iana::Algorithm::ES384,
+        );
     }
 
     #[test]
@@ -442,10 +648,17 @@ mod tests {
             iana::Algorithm::ES512,
             SdHashAlg::Sha512,
         );
+        #[cfg(feature = "status")]
+        status_list_roundtrip(
+            &P521StatusListIssuer::new(issuer.signer().clone()),
+            issuer.signer().verifying_key(),
+            &cks,
+            iana::Algorithm::ES512,
+        );
     }
 
     macro_rules! ml_dsa_test {
-        ($name:ident, $params:ident, $issuer:ident, $holder:ident, $alg:ident, $sd_alg:ident) => {
+        ($name:ident, $params:ident, $issuer:ident, $status_list_issuer:ident, $holder:ident, $alg:ident, $sd_alg:ident) => {
             #[test]
             fn $name() {
                 use ::ml_dsa::{Generate as _, Keypair as _};
@@ -454,6 +667,8 @@ mod tests {
                 let issuer_vk = MlDsaVerifyingKey::from(issuer.signer().verifying_key());
                 let holder = || $holder::<Value>::new(::ml_dsa::SigningKey::generate_from_rng(&mut rand::rng()));
                 roundtrip(&issuer, &issuer_vk, &cks, &holder(), &holder(), iana::Algorithm::$alg, SdHashAlg::$sd_alg);
+                #[cfg(feature = "status")]
+                status_list_roundtrip(&$status_list_issuer::new(issuer.signer().clone()), &issuer_vk, &cks, iana::Algorithm::$alg);
 
                 // a holder key of another parameter set is rejected
                 let ed25519 = KeyConfirmation::try_from(&ed25519_dalek::SigningKey::generate(&mut rand::rng()).verifying_key()).unwrap();
@@ -462,9 +677,9 @@ mod tests {
         };
     }
 
-    ml_dsa_test!(ml_dsa_44, MlDsa44, MlDsa44Issuer, MlDsa44Holder, ML_DSA_44, Sha256);
-    ml_dsa_test!(ml_dsa_65, MlDsa65, MlDsa65Issuer, MlDsa65Holder, ML_DSA_65, Sha384);
-    ml_dsa_test!(ml_dsa_87, MlDsa87, MlDsa87Issuer, MlDsa87Holder, ML_DSA_87, Sha512);
+    ml_dsa_test!(ml_dsa_44, MlDsa44, MlDsa44Issuer, MlDsa44StatusListIssuer, MlDsa44Holder, ML_DSA_44, Sha256);
+    ml_dsa_test!(ml_dsa_65, MlDsa65, MlDsa65Issuer, MlDsa65StatusListIssuer, MlDsa65Holder, ML_DSA_65, Sha384);
+    ml_dsa_test!(ml_dsa_87, MlDsa87, MlDsa87Issuer, MlDsa87StatusListIssuer, MlDsa87Holder, ML_DSA_87, Sha512);
 
     #[test]
     fn ml_dsa_key_confirmation_should_not_mix_parameter_sets() {

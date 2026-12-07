@@ -12,6 +12,13 @@ super::vendor_issuer!(
     default_hasher: sha2::Sha384
 );
 
+super::vendor_status_list_issuer!(
+    /// Issues Status List Tokens signed with ECDSA over P-384 (`p384`)
+    P384StatusListIssuer,
+    signer: p384::ecdsa::SigningKey,
+    default_hasher: sha2::Sha384
+);
+
 super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with ECDSA over P-384 (`p384`)
     P384Holder,
