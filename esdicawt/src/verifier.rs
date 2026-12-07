@@ -367,9 +367,9 @@ fn __shallow_batch_verify_sd_kbt<
     #[cfg(feature = "ed25519")]
     let mut ed25519_batch_ranges = Vec::<(usize, core::ops::Range<usize>)>::with_capacity(raw_sd_kbts.len());
 
-    // decompressed once for the whole batch
+    // the Ed25519 issuer keys, decompressed once for the whole batch
     #[cfg(feature = "ed25519")]
-    let mut ed25519_issuer_verifier = None::<ed25519_dalek::VerifyingKey>;
+    let mut ed25519_issuer_verifiers = None::<Vec<ed25519_dalek::VerifyingKey>>;
 
     #[cfg(feature = "ed25519")]
     let ed25519_tbs_cells = ed25519_tbs_cell.iter();
@@ -465,27 +465,42 @@ fn __shallow_batch_verify_sd_kbt<
                     // decompressing a point is expensive, so the holder key is decompressed only once
                     let holder_verifier_key = ed25519_dalek::VerifyingKey::try_from(key_confirmation)?;
 
-                    // all the SD-CWTs are verified with the same key, no need to decompress it for each of them
-                    let sd_cwt_verifier = match ed25519_issuer_verifier {
-                        Some(verifier) => verifier,
-                        None => {
-                            // without a key the signatures would never make it to the batch, hence never be verified
-                            let key = cks
-                                .find_keys(&coset::iana::Algorithm::EdDSA)
-                                .find(|key| key.crv() == Some(coset::iana::EllipticCurve::Ed25519))
-                                .ok_or(crate::signature_verifier::SignatureVerifierError::NoSigner)?;
-                            let verifier = ed25519_dalek::VerifyingKey::try_from(key).map_err(crate::signature_verifier::SignatureVerifierError::from)?;
-                            *ed25519_issuer_verifier.insert(verifier)
+                    // decompressing a point is expensive, so the issuer keys are decompressed once for all the SD-CWTs
+                    if ed25519_issuer_verifiers.is_none() {
+                        let verifiers = cks
+                            .find_keys(&coset::iana::Algorithm::EdDSA)
+                            .filter(|key| key.crv() == Some(coset::iana::EllipticCurve::Ed25519))
+                            .map(ed25519_dalek::VerifyingKey::try_from)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(crate::signature_verifier::SignatureVerifierError::from)?;
+                        ed25519_issuer_verifiers = Some(verifiers);
+                    }
+                    let issuer_verifiers = ed25519_issuer_verifiers.as_deref().unwrap_or_default();
+
+                    // with several issuers, the one which signed this SD-CWT is unknown: its signature is verified on its
+                    // own against each of them and only the SD-KBT's one goes to the batch
+                    let sd_cwt_verifier = match issuer_verifiers {
+                        // without a key the signatures would never make it to the batch, hence never be verified
+                        [] => return Err(crate::signature_verifier::SignatureVerifierError::NoSigner.into()),
+                        [verifier] => Some(*verifier),
+                        verifiers => {
+                            use ed25519_dalek::Verifier as _;
+                            if !verifiers.iter().any(|v| v.verify(&sd_cwt_tbs, &sd_cwt_signature).is_ok()) {
+                                return Err(SdCwtVerifierError::SignatureError(signature::Error::new()));
+                            }
+                            None
                         }
                     };
 
                     let (kbt_tbs, sd_cwt_tbs) = ed25519_tbs_cell.get_or_init(|| (kbt_tbs, sd_cwt_tbs));
                     ed25519_tbs.push(kbt_tbs);
-                    ed25519_tbs.push(sd_cwt_tbs);
                     ed25519_signatures.push(kbt_signature);
-                    ed25519_signatures.push(sd_cwt_signature);
                     ed25519_verifiers.push(holder_verifier_key);
-                    ed25519_verifiers.push(sd_cwt_verifier);
+                    if let Some(sd_cwt_verifier) = sd_cwt_verifier {
+                        ed25519_tbs.push(sd_cwt_tbs);
+                        ed25519_signatures.push(sd_cwt_signature);
+                        ed25519_verifiers.push(sd_cwt_verifier);
+                    }
                 }
             } else {
                 crate::signature_verifier::validate_key_confirmation_signature(&kbt_tbs, &kbt.signature, key_confirmation)?;
@@ -759,7 +774,7 @@ mod tests {
         let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let holder_verifying_key = holder_signing_key.verifying_key();
         let issuer_params = default_issuer_params(None::<Value>, &holder_signing_key);
-        let (cks, sd_kbt, ..) = generate_sd_kbt(issuer_params.clone(), default_holder_params::<NoClaims>(), &holder_signing_key);
+        let (cks, sd_kbt, issuer_signing_key) = generate_sd_kbt(issuer_params.clone(), default_holder_params::<NoClaims>(), &holder_signing_key);
         // signed by another issuer, not in the keyset
         let (_, other_sd_kbt, ..) = generate_sd_kbt(issuer_params, default_holder_params::<NoClaims>(), &holder_signing_key);
         let verifier = HybridVerifier::<Value, NoClaims>::default();
@@ -778,6 +793,30 @@ mod tests {
         std::assert_matches!(results.as_slice(), [Err(SdCwtVerifierError::UnexpectedKeyConfirmation), Ok(_)]);
 
         assert!(verifier.verify_sd_kbt_batch(&[], &cks).is_empty());
+
+        // SD-CWTs of different Ed25519 issuers are each verified with their own issuer's key
+        let issuer_params = default_issuer_params(None::<Value>, &holder_signing_key);
+        let (_, other_issuer_sd_kbt, other_issuer_signing_key) = generate_sd_kbt(issuer_params, default_holder_params::<NoClaims>(), &holder_signing_key);
+        let issuers_cks = CoseKeySet::builder()
+            .with_signing_key(&issuer_signing_key)
+            .unwrap()
+            .with_signing_key(&other_issuer_signing_key)
+            .unwrap()
+            .build();
+        let results = verifier.verify_sd_kbt_batch(
+            &[(&sd_kbt, &params, None), (&other_issuer_sd_kbt, &params, None), (&other_sd_kbt, &params, None)],
+            &issuers_cks,
+        );
+        std::assert_matches!(results.as_slice(), [Ok(_), Ok(_), Err(SdCwtVerifierError::SignatureError(_))]);
+        // in whichever order the keys are
+        let issuers_cks = CoseKeySet::builder()
+            .with_signing_key(&other_issuer_signing_key)
+            .unwrap()
+            .with_signing_key(&issuer_signing_key)
+            .unwrap()
+            .build();
+        verifier.verify_sd_kbt(&sd_kbt, &params, None, &issuers_cks).unwrap();
+        verifier.verify_sd_kbt(&other_issuer_sd_kbt, &params, None, &issuers_cks).unwrap();
     }
 
     #[test]
