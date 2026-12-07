@@ -35,12 +35,18 @@ pub fn iana_alg(alg: Option<&coset::Algorithm>) -> Result<iana::Algorithm, Signa
 ))]
 #[allow(clippy::ptr_arg)] // `CoseKeySet` verifies `Vec<u8>` signatures
 pub fn validate_signature(alg: &iana::Algorithm, tbs: &[u8], signature: &Vec<u8>, cks: &cose_key::keyset::CoseKeySet) -> Result<(), SignatureVerifierError> {
-    // without a key of the advertised algorithm, the issuer is unknown: some algorithms share a signature length (e.g.
-    // Ed25519 & P-256) so this is checked before the CoseKeySet tries all the keys matching that length
-    if !cks.signature_candidates(signature).any(|key| key.alg() == Some(*alg)) {
+    // some algorithms share a signature length (e.g. Ed25519 & P-256): only the keys of the advertised algorithm may
+    // verify the signature, otherwise the 'alg' of the token would not be bound to the key which signed it
+    let mut candidates = cks.find_keys(alg).filter(|k| k.signature_len() == Some(signature.len())).peekable();
+    // without a key of the advertised algorithm, the issuer is unknown
+    if candidates.peek().is_none() {
         return Err(SignatureVerifierError::NoSigner);
     }
-    Ok(signature::Verifier::verify(cks, tbs, signature)?)
+    if candidates.any(|k| signature::Verifier::verify(k, tbs, signature).is_ok()) {
+        Ok(())
+    } else {
+        Err(signature::Error::new().into())
+    }
 }
 
 /// Without an algorithm feature, no signature can be verified
@@ -94,5 +100,37 @@ mod tests {
             let payload = sign1.payload.as_deref().unwrap();
             assert_eq!(cose_sign1_tbs(protected, payload).unwrap(), sign1.tbs_data(&[]), "payload length {payload_len}");
         }
+    }
+
+    /// Ed25519 & P-256 signatures are both 64 bytes: a signature is only verified with the keys of the token's 'alg'
+    #[test]
+    fn alg_should_bind_the_key() {
+        use p256::elliptic_curve::Generate as _;
+        use signature::Signer as _;
+
+        let tbs = b"to be signed";
+        let ed25519 = ed25519_dalek::SigningKey::generate(&mut rand::rng());
+        let p256 = p256::ecdsa::SigningKey::generate_from_rng(&mut rand::rng());
+        let cks = cose_key::keyset::CoseKeySet::builder()
+            .with_signing_key(&ed25519)
+            .unwrap()
+            .with_signing_key(&p256)
+            .unwrap()
+            .build();
+        let ed25519_signature = ed25519.sign(tbs).to_vec();
+        let p256_signature = p256::ecdsa::Signature::to_vec(&p256.sign(tbs));
+
+        validate_signature(&iana::Algorithm::EdDSA, tbs, &ed25519_signature, &cks).unwrap();
+        validate_signature(&iana::Algorithm::ES256, tbs, &p256_signature, &cks).unwrap();
+        assert!(matches!(
+            validate_signature(&iana::Algorithm::ES256, tbs, &ed25519_signature, &cks),
+            Err(SignatureVerifierError::SignatureError(_))
+        ));
+        assert!(validate_signature(&iana::Algorithm::EdDSA, tbs, &p256_signature, &cks).is_err());
+        // no key of this algorithm
+        assert!(matches!(
+            validate_signature(&iana::Algorithm::ES384, tbs, &ed25519_signature, &cks),
+            Err(SignatureVerifierError::NoSigner)
+        ));
     }
 }
