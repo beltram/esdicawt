@@ -12,6 +12,13 @@ super::vendor_issuer!(
     default_hasher: sha2::Sha256
 );
 
+super::vendor_status_list_issuer!(
+    /// Issues Status List Tokens signed with EdDSA over Ed25519 (`ed25519-dalek`)
+    Ed25519StatusListIssuer,
+    signer: ed25519_dalek::SigningKey,
+    default_hasher: sha2::Sha256
+);
+
 super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with EdDSA over Ed25519 (`ed25519-dalek`)
     Ed25519Holder,

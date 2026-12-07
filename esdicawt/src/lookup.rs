@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use crate::{
         Holder, HolderParams, Issuer, IssuerParams, Presentation, StatusParams, Verifier,
-        spec::{CustomClaims, NoClaims, SdCwtClaim, Select, SelectExt, issuance::SdCwtIssued, key_binding::KbtCwt, sd, verified::KbtCwtVerified},
+        spec::{SdCwtClaim, Select, SelectExt, issuance::SdCwtIssued, key_binding::KbtCwt, sd, verified::KbtCwtVerified},
         vendor::{Ed25519Holder, Ed25519Issuer},
     };
     use ciborium::cbor;
@@ -312,27 +312,7 @@ mod tests {
     }
 
     fn verify<T: Select>(sd_kbt: &[u8], issuer_verifying_key: ed25519_dalek::VerifyingKey) -> KbtCwtVerified<T> {
-        pub struct Ed25519Verifier<T: Select, U: CustomClaims = NoClaims> {
-            pub _marker: core::marker::PhantomData<(T, U)>,
-        }
-
-        #[allow(clippy::new_without_default)]
-        impl<T: Select, U: CustomClaims> Ed25519Verifier<T, U> {
-            pub fn new() -> Self {
-                Self { _marker: Default::default() }
-            }
-        }
-
-        impl<T: Select, U: CustomClaims> Verifier for Ed25519Verifier<T, U> {
-            type Error = std::convert::Infallible;
-            type IssuerProtectedClaims = NoClaims;
-            type IssuerUnprotectedClaims = NoClaims;
-            type IssuerPayloadClaims = T;
-            type KbtPayloadClaims = U;
-            type KbtProtectedClaims = NoClaims;
-            type KbtUnprotectedClaims = NoClaims;
-        }
-        let verifier = Ed25519Verifier::new();
+        let verifier = crate::vendor::SdKbtVerifier::<T>::new();
         verifier
             .verify_sd_kbt(
                 sd_kbt,

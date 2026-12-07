@@ -65,9 +65,9 @@ where
     }
 }
 
-/// Declares the issuer and the holder of an ML-DSA parameter set
+/// Declares the issuer, the status list issuer and the holder of an ML-DSA parameter set
 macro_rules! ml_dsa {
-    ($feature:literal, $params:ident, $alg:ident, $issuer:ident, $holder:ident, $hasher:ty) => {
+    ($feature:literal, $params:ident, $alg:ident, $issuer:ident, $status_list_issuer:ident, $holder:ident, $hasher:ty) => {
         #[cfg(feature = $feature)]
         super::cose_keys!(
             signer: ml_dsa::SigningKey<ml_dsa::$params>,
@@ -85,6 +85,14 @@ macro_rules! ml_dsa {
         );
 
         #[cfg(feature = $feature)]
+        super::vendor_status_list_issuer!(
+            #[doc = concat!("Issues Status List Tokens signed with ", $feature, " (`ml-dsa`)")]
+            $status_list_issuer,
+            signer: ml_dsa::SigningKey<ml_dsa::$params>,
+            default_hasher: $hasher
+        );
+
+        #[cfg(feature = $feature)]
         super::vendor_holder!(
             #[doc = concat!("Presents SD-CWTs with SD-KBTs signed with ", $feature, " (`ml-dsa`)")]
             $holder,
@@ -96,6 +104,6 @@ macro_rules! ml_dsa {
 
 // the default hashers grow with the strength of the parameter sets (NIST security categories 2, 3 & 5, see FIPS 204
 // Table 1), the way the defaults of P-256, P-384 & P-521 are SHA-256, SHA-384 & SHA-512
-ml_dsa!("ml-dsa-44", MlDsa44, ML_DSA_44, MlDsa44Issuer, MlDsa44Holder, sha2::Sha256);
-ml_dsa!("ml-dsa-65", MlDsa65, ML_DSA_65, MlDsa65Issuer, MlDsa65Holder, sha2::Sha384);
-ml_dsa!("ml-dsa-87", MlDsa87, ML_DSA_87, MlDsa87Issuer, MlDsa87Holder, sha2::Sha512);
+ml_dsa!("ml-dsa-44", MlDsa44, ML_DSA_44, MlDsa44Issuer, MlDsa44StatusListIssuer, MlDsa44Holder, sha2::Sha256);
+ml_dsa!("ml-dsa-65", MlDsa65, ML_DSA_65, MlDsa65Issuer, MlDsa65StatusListIssuer, MlDsa65Holder, sha2::Sha384);
+ml_dsa!("ml-dsa-87", MlDsa87, ML_DSA_87, MlDsa87Issuer, MlDsa87StatusListIssuer, MlDsa87Holder, sha2::Sha512);

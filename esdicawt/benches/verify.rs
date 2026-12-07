@@ -133,17 +133,7 @@ macro_rules! for_all_schemes {
 }
 
 /// A relying party accepting any holder
-struct BenchVerifier;
-
-impl Verifier for BenchVerifier {
-    type Error = std::convert::Infallible;
-    type IssuerProtectedClaims = NoClaims;
-    type IssuerUnprotectedClaims = NoClaims;
-    type IssuerPayloadClaims = VarSizePayload;
-    type KbtPayloadClaims = NoClaims;
-    type KbtProtectedClaims = NoClaims;
-    type KbtUnprotectedClaims = NoClaims;
-}
+type BenchVerifier = esdicawt::vendor::SdKbtVerifier<VarSizePayload>;
 
 fn issue_bench(c: &mut Criterion) {
     let mut group = c.benchmark_group("Issuer");
@@ -341,7 +331,7 @@ fn verifier_params() -> VerifierParams<'static> {
 fn verifier<S: Scheme>(nb_claims: &usize) -> (BenchVerifier, Vec<u8>, VerifierParams<'static>, CoseKeySet) {
     let (holder, sd_cwt, cks) = holder::<S>(nb_claims);
     let sd_kbt = holder.new_presentation_raw(sd_cwt, holder_params()).unwrap();
-    (BenchVerifier, sd_kbt, verifier_params(), cks)
+    (BenchVerifier::new(), sd_kbt, verifier_params(), cks)
 }
 
 fn verifier_batch<S: Scheme>(nb_claims: usize, nb_sd_kbt: usize) -> (BenchVerifier, Vec<Vec<u8>>, VerifierParams<'static>, CoseKeySet) {
@@ -355,7 +345,7 @@ fn verifier_batch<S: Scheme>(nb_claims: usize, nb_sd_kbt: usize) -> (BenchVerifi
         sd_kbts.push(sd_kbt);
     }
 
-    (BenchVerifier, sd_kbts, verifier_params(), cks)
+    (BenchVerifier::new(), sd_kbts, verifier_params(), cks)
 }
 
 fn shallow_verifier<S: Scheme>(i: &usize) -> (BenchVerifier, Vec<u8>, ShallowVerifierParams, CoseKeySet) {
@@ -371,7 +361,7 @@ fn shallow_verifier<S: Scheme>(i: &usize) -> (BenchVerifier, Vec<u8>, ShallowVer
         artificial_time: None,
     };
 
-    (BenchVerifier, sd_kbt, params, cks)
+    (BenchVerifier::new(), sd_kbt, params, cks)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

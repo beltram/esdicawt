@@ -43,7 +43,7 @@ Examples below are against version `0.13.2`.
 
 ## Features
 
-There is no default feature: enable at least one cipher suite (`ed25519`, `ed448`, `p256`, `p384`, `p521`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer` and `Holder` in `esdicawt::vendor`, and lets a `CoseKeySet` verify the SD-CWTs it signs. ML-DSA (experimental) holder keys go in the 'cnf' claim through `vendor::MlDsaVerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
+There is no default feature: enable at least one cipher suite (`ed25519`, `ed448`, `p256`, `p384`, `p521`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer`, `Holder` and, with `status`, `StatusListIssuer` in `esdicawt::vendor`, and lets a `CoseKeySet` verify the SD-CWTs it signs. ML-DSA (experimental) holder keys go in the 'cnf' claim through `vendor::MlDsaVerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
 
 ```toml
 [dependencies]
@@ -353,7 +353,9 @@ assert_eq!(sd_kbt.query(vec!["postal_code".into()].into())?, None);
 #### Verifier
 
 ```rust,ignore
-use esdicawt::{TokenQuery, Verifier, VerifierParams};
+use esdicawt::{TokenQuery, Verifier, VerifierParams, vendor::SdKbtVerifier};
+
+let verifier = SdKbtVerifier::<Inspection>::new(); // whatever the algorithms of the issuer and of the holder
 
 let verified = verifier.verify_sd_kbt(
     &sd_kbt_raw,
@@ -397,9 +399,9 @@ On the Issuer/Holder side a query resolves redacted claims through the disclosur
 
 ## Implementing the roles
 
-Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `Ed448Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, `MlDsa44Issuer`, `MlDsa65Issuer`, `MlDsa87Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and the matching `...Holder`s, generic over the SD-CWT payload claims, the hasher and the SD-KBT payload claims (`<P, H, KP, ...>`). An Ed448 signing key is not a `signature::Keypair`: put the issuer's key in a `CoseKeySet` with `CoseKeySet::builder().with(&signing_key.verifying_key())`. For any other signer, and for `Verifier`, you implement the traits for your key types.
+Ready-made issuers and holders ship in `esdicawt::vendor`: `Ed25519Issuer`, `Ed448Issuer`, `P256Issuer`, `P384Issuer`, `P521Issuer`, `MlDsa44Issuer`, `MlDsa65Issuer`, `MlDsa87Issuer`, generic over the payload claims and the `sd_alg` hasher (`<P, H, ...>`), and the matching `...Holder`s, generic over the SD-CWT payload claims and the SD-KBT payload claims (`<P, KP, ...>`): a holder hashes with the SD-CWT's `sd_alg`. With the `status` feature, the matching `...StatusListIssuer`s (`Ed25519StatusListIssuer`, ...) sign Status List Tokens, for a status issuer whose key is not the SD-CWT issuer's one (the `...Issuer`s also implement `StatusListIssuer`). One `SdKbtVerifier`, generic over the claims (`<P, KP, ...>`), verifies the SD-KBTs of any algorithm. An Ed448 signing key is not a `signature::Keypair`: put the issuer's key in a `CoseKeySet` with `CoseKeySet::builder().with(&signing_key.verifying_key())`. For any other signer, you implement the traits for your key types.
 
-Keys are bound to their COSE encoding by two traits: `CoseSigner` (the signature type and the 'alg' of the tokens it signs) and `CoseVerifier` (the signature type it checks). `vendor` implements them for the RustCrypto keys of the enabled features; a key of your own needs them before it can be an `Issuer`/`Holder` signer. A `Verifier` is not tied to any key type: it checks the SD-KBT with the holder's `KeyConfirmation` and takes the expected one, if any, as a `&KeyConfirmation`. The rest is mostly associated types:
+Keys are bound to their COSE encoding by two traits: `CoseSigner` (the signature type and the 'alg' of the tokens it signs) and `CoseVerifier` (the signature type it checks). `vendor` implements them for the RustCrypto keys of the enabled features; a key of your own needs them before it can be an `Issuer`/`Holder` signer. A `Verifier` is not tied to any key type: it checks the SD-KBT with the holder's `KeyConfirmation` and takes the expected one, if any, as a `&KeyConfirmation`. Implementing `Verifier` yourself, e.g. for your own error type or `digest`, is mostly associated types:
 
 ```rust,ignore
 use esdicawt::{Verifier, spec::{CustomClaims, NoClaims, Select}};
@@ -419,7 +421,7 @@ impl<T: Select, U: CustomClaims> Verifier for MyVerifier<T, U> {
 }
 ```
 
-That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`. A `Verifier` is in `esdicawt/tests/crypto.rs`, the best thing to copy. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
+That is the whole impl — `digest` is defaulted when a cipher-suite feature is on. `Issuer` also needs `new`, `signer`, `hash_algorithm`; `Holder` needs `new`, `signer`, `verifier`. Keys for the Holder and Verifier go in a COSE key set: `CoseKeySet::builder().with(&issuer_verifying_key)?.build()`.
 
 ## Draft conformance
 

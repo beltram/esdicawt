@@ -20,6 +20,13 @@ super::vendor_issuer!(
     default_hasher: sha2::Sha512
 );
 
+super::vendor_status_list_issuer!(
+    /// Issues Status List Tokens signed with EdDSA over Ed448 (`ed448-goldilocks`)
+    Ed448StatusListIssuer,
+    signer: ed448_goldilocks::SigningKey,
+    default_hasher: sha2::Sha512
+);
+
 super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with EdDSA over Ed448 (`ed448-goldilocks`)
     Ed448Holder,

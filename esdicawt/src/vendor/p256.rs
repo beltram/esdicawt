@@ -12,6 +12,13 @@ super::vendor_issuer!(
     default_hasher: sha2::Sha256
 );
 
+super::vendor_status_list_issuer!(
+    /// Issues Status List Tokens signed with ECDSA over P-256 (`p256`)
+    P256StatusListIssuer,
+    signer: p256::ecdsa::SigningKey,
+    default_hasher: sha2::Sha256
+);
+
 super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with ECDSA over P-256 (`p256`)
     P256Holder,

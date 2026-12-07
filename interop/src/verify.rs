@@ -7,7 +7,7 @@ use esdicawt::{
     SdCwtVerifierError, Verifier, VerifierParams,
     spec::{
         CWT_CLAIM_AUDIENCE, CWT_CLAIM_CNONCE, CWT_CLAIM_CTI, CWT_CLAIM_EXPIRES_AT, CWT_CLAIM_ISSUED_AT, CWT_CLAIM_ISSUER, CWT_CLAIM_KEY_CONFIRMATION, CWT_CLAIM_NOT_BEFORE,
-        CWT_CLAIM_SUBJECT, NoClaims,
+        CWT_CLAIM_SUBJECT,
     },
 };
 use std::time::Duration;
@@ -52,9 +52,9 @@ pub fn verify_kbt(kbt: &[u8], args: &VerifyArgs) -> eyre::Result<Vec<u8>> {
         Some(Value::Text(s)) => s.clone(),
         _ => String::new(),
     };
-    let (verified, subject) = match CliVerifier.verify_sd_kbt(kbt, &params(&plain_subject), None, &keyset) {
+    let (verified, subject) = match CliVerifier::new().verify_sd_kbt(kbt, &params(&plain_subject), None, &keyset) {
         Ok(verified) => (verified, plain_subject),
-        Err(SdCwtVerifierError::SubMismatch { actual, .. }) if !actual.is_empty() => (CliVerifier.verify_sd_kbt(kbt, &params(&actual), None, &keyset)?, actual),
+        Err(SdCwtVerifierError::SubMismatch { actual, .. }) if !actual.is_empty() => (CliVerifier::new().verify_sd_kbt(kbt, &params(&actual), None, &keyset)?, actual),
         Err(e) => return Err(e.into()),
     };
 
@@ -85,18 +85,8 @@ pub fn verify_kbt(kbt: &[u8], args: &VerifyArgs) -> eyre::Result<Vec<u8>> {
     encode(&Value::Map(claims))
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct CliVerifier;
-
-impl Verifier for CliVerifier {
-    type Error = std::convert::Infallible;
-    type IssuerProtectedClaims = NoClaims;
-    type IssuerUnprotectedClaims = NoClaims;
-    type IssuerPayloadClaims = Value;
-    type KbtPayloadClaims = NoClaims;
-    type KbtProtectedClaims = NoClaims;
-    type KbtUnprotectedClaims = NoClaims;
-}
+/// Accepts any SD-KBT whose issuer is in the keyset, the claims being read as plain CBOR
+pub type CliVerifier = esdicawt::vendor::SdKbtVerifier<Value>;
 
 #[cfg(test)]
 mod tests {

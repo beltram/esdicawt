@@ -1176,7 +1176,7 @@ mod tests {
             ttl: None,
             key_id: None,
         };
-        let status_issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
+        let status_issuer = crate::vendor::Ed25519StatusListIssuer::new(issuer_signing_key);
         let status_token = status_issuer.issue_status_list_token(&status_list, status_list_issuer_params.clone()).unwrap();
 
         // 1. nominal case, status_token is found, status at index is valid
@@ -1232,7 +1232,7 @@ mod tests {
         issuer_params.status.status_list_bit_index = 63;
         let (cks, sd_kbt, issuer_signing_key) = generate_sd_kbt(issuer_params.clone(), default_holder_params::<NoClaims>(), &holder_signing_key);
         let status_list_cks = &cks;
-        let status_issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
+        let status_issuer = crate::vendor::Ed25519StatusListIssuer::new(issuer_signing_key);
         let status_token = status_issuer.issue_status_list_token(&status_list, status_list_issuer_params.clone()).unwrap();
         verifier.insert_status_in_cache(&status_uri, status_token.to_cbor_bytes().unwrap(), &cks);
 
