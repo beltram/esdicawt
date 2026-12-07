@@ -1,5 +1,4 @@
 pub mod alg;
-pub(crate) mod any_digest;
 pub mod blinded_claims;
 pub mod inlined_cbor;
 pub mod issuance;

@@ -90,7 +90,6 @@ pub struct CliHolder {
 
 impl Holder for CliHolder {
     type Error = std::convert::Infallible;
-    type Hasher = sha2::Sha256;
     type Signer = AnySigningKey;
     type Verifier = AnyVerifyingKey;
 

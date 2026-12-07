@@ -7,17 +7,14 @@ mod sd_protected_codec;
 mod sd_unprotected_codec;
 
 #[derive(Debug, Clone)]
-pub struct SdCwtIssued<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims = NoClaims, UnprotectedClaims: CustomClaims = NoClaims> {
+pub struct SdCwtIssued<PayloadClaims: Select, ProtectedClaims: CustomClaims = NoClaims, UnprotectedClaims: CustomClaims = NoClaims> {
     pub protected: InlinedCbor<SdProtected<ProtectedClaims>>,
     pub sd_unprotected: SdUnprotected<UnprotectedClaims>,
     pub payload: InlinedCbor<SdPayload<PayloadClaims>>,
     pub signature: serde_bytes::ByteBuf,
-    _marker: core::marker::PhantomData<Hasher>,
 }
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> PartialEq
-    for SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
-{
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> PartialEq for SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims> {
     fn eq(&self, other: &Self) -> bool {
         self.protected.eq(&other.protected) && self.sd_unprotected.eq(&other.sd_unprotected) && self.payload.eq(&other.payload) && self.signature.eq(&other.signature)
     }
@@ -67,9 +64,7 @@ pub struct SdInnerPayload<Extra: CwtAny> {
     pub extra: Option<Extra>,
 }
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims>
-    SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
-{
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims> {
     pub fn disclosures(&self) -> Option<&SaltedArray> {
         self.sd_unprotected.sd_claims.as_ref()
     }
@@ -88,9 +83,9 @@ mod tests {
     use super::*;
 
     #[allow(dead_code)]
-    fn should_be_comparable<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims>(
-        a: SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>,
-        b: SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>,
+    fn should_be_comparable<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims>(
+        a: SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>,
+        b: SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>,
     ) -> bool {
         a == b
     }

@@ -2,9 +2,7 @@ use super::SdCwtIssued;
 use crate::{CustomClaims, CwtAny, Select};
 use ciborium::Value;
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> serde::Serialize
-    for SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
-{
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> serde::Serialize for SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         ciborium::tag::RequireExact::<_, { <coset::CoseSign1 as coset::TaggedCborSerializable>::TAG }>(&[
             self.protected.to_cbor_value().map_err(serde::ser::Error::custom)?,
@@ -16,8 +14,8 @@ impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: Cus
     }
 }
 
-impl<'de, PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> serde::Deserialize<'de>
-    for SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
+impl<'de, PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> serde::Deserialize<'de>
+    for SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error as _;
@@ -59,7 +57,6 @@ impl<'de, PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims
             sd_unprotected: crate::required_in(unprotected, CONTEXT, "sd_unprotected")?,
             payload: crate::required_in(payload, CONTEXT, "payload")?,
             signature: crate::required_in(signature, CONTEXT, "signature")?,
-            _marker: Default::default(),
         })
     }
 }

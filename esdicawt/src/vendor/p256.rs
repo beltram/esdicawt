@@ -16,6 +16,5 @@ super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with ECDSA over P-256 (`p256`)
     P256Holder,
     signer: p256::ecdsa::SigningKey,
-    verifier: p256::ecdsa::VerifyingKey,
-    default_hasher: sha2::Sha256
+    verifier: p256::ecdsa::VerifyingKey
 );

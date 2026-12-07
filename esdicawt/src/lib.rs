@@ -32,7 +32,6 @@ pub use verifier::{
     params::{ShallowVerifierParams, VerifierParams},
 };
 
-pub(crate) mod any_digest;
 mod cose_signature;
 mod holder;
 mod issuer;

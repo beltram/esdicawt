@@ -16,6 +16,5 @@ super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with EdDSA over Ed25519 (`ed25519-dalek`)
     Ed25519Holder,
     signer: ed25519_dalek::SigningKey,
-    verifier: ed25519_dalek::VerifyingKey,
-    default_hasher: sha2::Sha256
+    verifier: ed25519_dalek::VerifyingKey
 );

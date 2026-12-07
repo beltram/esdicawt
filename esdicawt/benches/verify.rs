@@ -22,7 +22,6 @@ trait Scheme {
             IssuerPayloadClaims = VarSizePayload,
             IssuerProtectedClaims = NoClaims,
             IssuerUnprotectedClaims = NoClaims,
-            Hasher = Hasher,
             KbtPayloadClaims = NoClaims,
             KbtProtectedClaims = NoClaims,
             KbtUnprotectedClaims = NoClaims,
@@ -42,7 +41,7 @@ macro_rules! scheme {
         impl Scheme for $scheme {
             const NAME: &'static str = $name;
             type Issuer = $issuer<VarSizePayload, Hasher>;
-            type Holder = $holder<VarSizePayload, Hasher>;
+            type Holder = $holder<VarSizePayload>;
 
             fn issuer() -> (Self::Issuer, CoseKeySet) {
                 let issuer = $issuer::<VarSizePayload, Hasher>::new(<$sk>::generate_from_rng(&mut rand::rng()));
@@ -51,7 +50,7 @@ macro_rules! scheme {
             }
 
             fn holder() -> Self::Holder {
-                $holder::<VarSizePayload, Hasher>::new(<$sk>::generate_from_rng(&mut rand::rng()))
+                $holder::<VarSizePayload>::new(<$sk>::generate_from_rng(&mut rand::rng()))
             }
 
             fn cnf(holder: &Self::Holder) -> KeyConfirmation {
@@ -297,7 +296,7 @@ fn holder_cnf<S: Scheme>(holder: &S::Holder) -> KeyConfirmation {
     cnf
 }
 
-fn holder<S: Scheme>(nb_claims: &usize) -> (S::Holder, SdCwtVerified<VarSizePayload, Hasher>, CoseKeySet) {
+fn holder<S: Scheme>(nb_claims: &usize) -> (S::Holder, SdCwtVerified<VarSizePayload>, CoseKeySet) {
     let (mut rng, issuer, issuer_params, cks, holder) = issuer::<S>(nb_claims);
     let sd_cwt = issuer.issue_cwt(&mut rng, issuer_params).unwrap();
 

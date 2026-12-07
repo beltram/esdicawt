@@ -32,13 +32,12 @@ pub trait ClaimSetExt {
 
 impl<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
     PayloadClaims: CustomClaims,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     ProtectedClaims: CustomClaims,
     UnprotectedClaims: CustomClaims,
-> ClaimSetExt for KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
+> ClaimSetExt for KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
 {
     type Payload = IssuerPayloadClaims;
 

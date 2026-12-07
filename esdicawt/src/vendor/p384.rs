@@ -16,6 +16,5 @@ super::vendor_holder!(
     /// Presents SD-CWTs with SD-KBTs signed with ECDSA over P-384 (`p384`)
     P384Holder,
     signer: p384::ecdsa::SigningKey,
-    verifier: p384::ecdsa::VerifyingKey,
-    default_hasher: sha2::Sha384
+    verifier: p384::ecdsa::VerifyingKey
 );

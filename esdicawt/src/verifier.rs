@@ -3,9 +3,7 @@ pub mod params;
 pub mod walk;
 
 use crate::{
-    CwtStdLabel, ShallowVerifierParams, VerifierParams,
-    any_digest::AnyDigest,
-    elapsed_since_epoch,
+    CwtStdLabel, ShallowVerifierParams, VerifierParams, elapsed_since_epoch,
     signature_verifier::cose_sign1_tbs,
     spec::{
         CWT_CLAIM_KEY_CONFIRMATION, CustomClaims, CwtAny, SdHashAlg, Select, blinded_claims::SaltedArray, issuance::SdInnerPayload, key_binding::KbtCwt, reexports::coset,
@@ -65,15 +63,7 @@ pub trait Verifier {
         holder_key_confirmation: Option<&KeyConfirmation>,
         cks: &cose_key::keyset::CoseKeySet,
     ) -> Result<
-        KbtCwt<
-            Self::IssuerPayloadClaims,
-            AnyDigest,
-            Self::KbtPayloadClaims,
-            Self::IssuerProtectedClaims,
-            Self::IssuerUnprotectedClaims,
-            Self::KbtProtectedClaims,
-            Self::KbtUnprotectedClaims,
-        >,
+        KbtCwt<Self::IssuerPayloadClaims, Self::KbtPayloadClaims, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims, Self::KbtProtectedClaims, Self::KbtUnprotectedClaims>,
         SdCwtVerifierError<Self::Error>,
     > {
         __shallow_batch_verify_sd_kbt(&[(raw_sd_kbt, params, holder_key_confirmation)], cks)
@@ -180,7 +170,7 @@ fn __verify_sd_kbt_claims<
     KbtProtectedClaims: CustomClaims,
     KbtUnprotectedClaims: CustomClaims,
 >(
-    kbt: KbtCwt<IssuerPayloadClaims, AnyDigest, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>,
+    kbt: KbtCwt<IssuerPayloadClaims, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>,
     mut generic_sd_cwt_payload: Value,
     params: &VerifierParams,
     digest: &impl Fn(SdHashAlg) -> Result<Rc<dyn digest::DynDigest>, SdCwtVerifierError<Error>>,
@@ -353,7 +343,7 @@ fn __shallow_batch_verify_sd_kbt<
 ) -> Vec<
     Result<
         (
-            KbtCwt<IssuerPayloadClaims, AnyDigest, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>,
+            KbtCwt<IssuerPayloadClaims, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>,
             Value,
         ),
         SdCwtVerifierError<Error>,
@@ -394,13 +384,13 @@ fn __shallow_batch_verify_sd_kbt<
         #[allow(unused_mut)]
         let mut verify = || -> Result<
             (
-                KbtCwt<IssuerPayloadClaims, AnyDigest, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>,
+                KbtCwt<IssuerPayloadClaims, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>,
                 Value,
             ),
             SdCwtVerifierError<Error>,
         > {
             let kbt =
-                KbtCwt::<IssuerPayloadClaims, AnyDigest, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>::from_cbor_bytes(
+                KbtCwt::<IssuerPayloadClaims, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>::from_cbor_bytes(
                     raw_sd_kbt,
                 )?;
 
@@ -1113,7 +1103,7 @@ mod tests {
         let (cks, sd_kbt, ..) = generate_sd_kbt(issuer_params, holder_params, &holder_signing_key);
 
         // an empty 'sd_claims' is invalid
-        let kbt = KbtCwt::<Value, sha2::Sha256>::from_cbor_bytes(&sd_kbt).unwrap();
+        let kbt = KbtCwt::<Value>::from_cbor_bytes(&sd_kbt).unwrap();
         assert!(kbt.disclosures().unwrap().is_none());
 
         // undisclosed claims are removed
@@ -1694,7 +1684,7 @@ mod tests {
         let issuer = Ed25519Issuer::<_>::new(issuer_signing_key.clone());
 
         let sd_cwt = issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap();
-        let holder = Ed25519Holder::<Value, sha2::Sha256, U>::new(holder_signing_key.clone());
+        let holder = Ed25519Holder::<Value, U>::new(holder_signing_key.clone());
         let cks = CoseKeySet::builder().with_signing_key(&issuer_signing_key).unwrap().build();
         let sd_cwt = holder.verify_sd_cwt(&sd_cwt, Default::default(), &cks).unwrap();
         let sd_kbt = holder.new_presentation(sd_cwt, holder_params).unwrap();
@@ -1917,14 +1907,14 @@ mod backward {
     #[cfg(feature = "backward")]
     fn should_tell_draft_08_sd_kbt() {
         for snapshot in SdKbtSnapshots::iter() {
-            let sd_kbt = esdicawt_spec::key_binding::KbtCwt::<Value, sha2::Sha256>::from_cbor_bytes(&snapshot.sd_kbt()).unwrap();
+            let sd_kbt = esdicawt_spec::key_binding::KbtCwt::<Value>::from_cbor_bytes(&snapshot.sd_kbt()).unwrap();
             let expected = match snapshot {
                 SdKbtSnapshots::Full => Some(false),
                 // the 'kcwt' wrapped in a bstr tells, even without any disclosure
                 SdKbtSnapshots::FullDraft08 | SdKbtSnapshots::NoneDraft08 => Some(true),
                 SdKbtSnapshots::None => None,
             };
-            assert_eq!(sd_kbt.is_draft_08(), expected, "{snapshot:?}");
+            assert_eq!(sd_kbt.is_draft_08(std::rc::Rc::new(sha2::Sha256::default())), expected, "{snapshot:?}");
         }
     }
 

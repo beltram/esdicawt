@@ -89,8 +89,7 @@ macro_rules! ml_dsa {
             #[doc = concat!("Presents SD-CWTs with SD-KBTs signed with ", $feature, " (`ml-dsa`)")]
             $holder,
             signer: ml_dsa::SigningKey<ml_dsa::$params>,
-            verifier: MlDsaVerifyingKey<ml_dsa::$params>,
-            default_hasher: $hasher
+            verifier: MlDsaVerifyingKey<ml_dsa::$params>
         );
     };
 }

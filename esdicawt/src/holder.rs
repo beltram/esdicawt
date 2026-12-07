@@ -25,8 +25,6 @@ pub mod validation;
 pub trait Holder {
     type Error: core::error::Error + Send + Sync;
 
-    type Hasher: digest::Digest + Clone;
-
     /// Its 'alg' and signature encoding are the ones of the SD-KBTs it signs
     #[cfg(not(feature = "pem"))]
     type Signer: CoseSigner;
@@ -110,7 +108,7 @@ pub trait Holder {
         sd_cwt: &[u8],
         params: HolderValidationParams,
         keyset: &cose_key::keyset::CoseKeySet,
-    ) -> Result<SdCwtVerified<Self::IssuerPayloadClaims, Self::Hasher, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims>, SdCwtHolderError<Self::Error>> {
+    ) -> Result<SdCwtVerified<Self::IssuerPayloadClaims, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims>, SdCwtHolderError<Self::Error>> {
         let cose_sign1_sd_cwt = coset::CoseSign1::from_tagged_slice(sd_cwt)?;
 
         validate_cose_sign1_signature(&cose_sign1_sd_cwt, keyset)?;
@@ -204,7 +202,7 @@ pub trait Holder {
     #[allow(clippy::type_complexity)]
     fn new_presentation_raw(
         &self,
-        mut sd_cwt: SdCwtVerified<Self::IssuerPayloadClaims, Self::Hasher, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims>,
+        mut sd_cwt: SdCwtVerified<Self::IssuerPayloadClaims, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims>,
         params: HolderParams<Self::KbtPayloadClaims, Self::KbtProtectedClaims, Self::KbtUnprotectedClaims>,
     ) -> Result<Vec<u8>, SdCwtHolderError<Self::Error>> {
         // verify again the time claims of the SD-CWT as time could have gone by between the last 'verify_sd_cwt'
@@ -234,7 +232,7 @@ pub trait Holder {
 
         // --- protected ---
         let alg = coset::Algorithm::Assigned(CoseSigner::algorithm(self.signer()));
-        let protected = KbtProtected::<Self::IssuerPayloadClaims, Self::Hasher, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims, Self::KbtProtectedClaims> {
+        let protected = KbtProtected::<Self::IssuerPayloadClaims, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims, Self::KbtProtectedClaims> {
             alg: alg.into(),
             kcwt: sd_cwt.0,
             extra: params.extra_kbt_protected,
@@ -292,18 +290,10 @@ pub trait Holder {
     #[allow(clippy::type_complexity)]
     fn new_presentation(
         &self,
-        sd_cwt: SdCwtVerified<Self::IssuerPayloadClaims, Self::Hasher, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims>,
+        sd_cwt: SdCwtVerified<Self::IssuerPayloadClaims, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims>,
         params: HolderParams<Self::KbtPayloadClaims, Self::KbtProtectedClaims, Self::KbtUnprotectedClaims>,
     ) -> Result<
-        KbtCwt<
-            Self::IssuerPayloadClaims,
-            Self::Hasher,
-            Self::KbtPayloadClaims,
-            Self::IssuerProtectedClaims,
-            Self::IssuerUnprotectedClaims,
-            Self::KbtProtectedClaims,
-            Self::KbtUnprotectedClaims,
-        >,
+        KbtCwt<Self::IssuerPayloadClaims, Self::KbtPayloadClaims, Self::IssuerProtectedClaims, Self::IssuerUnprotectedClaims, Self::KbtProtectedClaims, Self::KbtUnprotectedClaims>,
         SdCwtHolderError<Self::Error>,
     > {
         let sign1 = self.new_presentation_raw(sd_cwt, params)?;
@@ -312,39 +302,35 @@ pub trait Holder {
 }
 
 #[derive(Debug, Clone)]
-pub struct SdCwtVerified<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims = NoClaims, UnprotectedClaims: CustomClaims = NoClaims>(
-    SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>,
+pub struct SdCwtVerified<PayloadClaims: Select, ProtectedClaims: CustomClaims = NoClaims, UnprotectedClaims: CustomClaims = NoClaims>(
+    SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>,
 );
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> std::ops::Deref
-    for SdCwtVerified<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
-{
-    type Target = SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>;
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> std::ops::Deref for SdCwtVerified<PayloadClaims, ProtectedClaims, UnprotectedClaims> {
+    type Target = SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
     }
 }
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> std::ops::DerefMut
-    for SdCwtVerified<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> std::ops::DerefMut
+    for SdCwtVerified<PayloadClaims, ProtectedClaims, UnprotectedClaims>
 {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
     }
 }
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims>
-    From<SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>> for SdCwtVerified<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> From<SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>>
+    for SdCwtVerified<PayloadClaims, ProtectedClaims, UnprotectedClaims>
 {
-    fn from(value: SdCwtIssued<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>) -> Self {
+    fn from(value: SdCwtIssued<PayloadClaims, ProtectedClaims, UnprotectedClaims>) -> Self {
         Self(value)
     }
 }
 
-impl<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> PartialEq
-    for SdCwtVerified<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>
-{
+impl<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims> PartialEq for SdCwtVerified<PayloadClaims, ProtectedClaims, UnprotectedClaims> {
     fn eq(&self, other: &Self) -> bool {
         self.0.eq(&other.0)
     }
@@ -448,7 +434,7 @@ mod tests {
         assert_eq!(sd_kbt.query(vec!["array".into()].into()).unwrap().unwrap(), cbor!(["a", "b"]).unwrap());
 
         let sd_kbt_2 = sd_kbt.to_cbor_bytes().unwrap();
-        let sd_kbt_2 = KbtCwt::<CustomTokenClaims, sha2::Sha256>::from_cbor_bytes(&sd_kbt_2).unwrap();
+        let sd_kbt_2 = KbtCwt::<CustomTokenClaims>::from_cbor_bytes(&sd_kbt_2).unwrap();
         assert_eq!(sd_kbt.to_cbor_bytes().unwrap(), sd_kbt_2.to_cbor_bytes().unwrap());
 
         let disclosable_claims = sd_kbt.walk_disclosed_claims().unwrap().collect::<Vec<_>>();
@@ -461,8 +447,8 @@ mod tests {
         assert_eq!(&claimset.name.unwrap(), "Alice Smith");
         assert_eq!(&claimset.array, &["a".to_string(), "b".to_string()]);
 
-        // the disclosures are hashed with the 'sd_alg' of the SD-CWT (SHA-256), not with the type's Hasher
-        let sd_kbt = KbtCwt::<CustomTokenClaims, sha2::Sha512>::from_cbor_bytes(&sd_kbt.to_cbor_bytes().unwrap()).unwrap();
+        // the disclosures are hashed with the 'sd_alg' of the SD-CWT (SHA-256)
+        let sd_kbt = KbtCwt::<CustomTokenClaims>::from_cbor_bytes(&sd_kbt.to_cbor_bytes().unwrap()).unwrap();
         let claimset = sd_kbt.claimset_unchecked().unwrap().unwrap();
         assert_eq!(&claimset.name.unwrap(), "Alice Smith");
         assert_eq!(&claimset.array, &["a".to_string(), "b".to_string()]);
@@ -588,16 +574,15 @@ mod tests {
                     Error = std::convert::Infallible,
                     Signer = ed25519_dalek::SigningKey,
                     Verifier = ed25519_dalek::VerifyingKey,
-                    Hasher = sha2::Sha256,
                 >,
         >,
     ) {
     }
 
     #[allow(dead_code)]
-    fn should_be_comparable<PayloadClaims: Select, Hasher: digest::Digest + Clone, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims>(
-        a: SdCwtVerified<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>,
-        b: SdCwtVerified<PayloadClaims, Hasher, ProtectedClaims, UnprotectedClaims>,
+    fn should_be_comparable<PayloadClaims: Select, ProtectedClaims: CustomClaims, UnprotectedClaims: CustomClaims>(
+        a: SdCwtVerified<PayloadClaims, ProtectedClaims, UnprotectedClaims>,
+        b: SdCwtVerified<PayloadClaims, ProtectedClaims, UnprotectedClaims>,
     ) -> bool {
         a == b
     }
@@ -834,7 +819,7 @@ mod backward {
                 verify::<Value>(&sd_kbt)?;
                 // a Holder has all the disclosures, which is only the case of an SD-KBT disclosing everything
                 if matches!(snapshot, SdKbtSnapshots::Full | SdKbtSnapshots::FullDraft08) {
-                    let sd_cwt = KbtCwt::<Value, sha2::Sha256>::from_cbor_bytes(&sd_kbt)?.sd_cwt()?.to_cbor_bytes()?;
+                    let sd_cwt = KbtCwt::<Value>::from_cbor_bytes(&sd_kbt)?.sd_cwt()?.to_cbor_bytes()?;
                     present_and_verify::<Value>(&sd_cwt)?;
                 }
                 Ok(())

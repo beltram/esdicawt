@@ -3,21 +3,20 @@ use ciborium::Value;
 
 impl<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + Clone,
     PayloadClaims: CustomClaims,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     ProtectedClaims: CustomClaims,
     UnprotectedClaims: CustomClaims,
-> KbtCwt<IssuerPayloadClaims, Hasher, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
+> KbtCwt<IssuerPayloadClaims, PayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, ProtectedClaims, UnprotectedClaims>
 {
     /// Get the SD-CWT wrapped by this SD-KBT
-    pub fn sd_cwt(&self) -> EsdicawtSpecResult<&SdCwtIssued<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>> {
+    pub fn sd_cwt(&self) -> EsdicawtSpecResult<&SdCwtIssued<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims>> {
         Ok(&self.protected.to_value()?.kcwt)
     }
 
     /// Get the SD-CWT wrapped by this SD-KBT
-    pub fn generic_sd_cwt(&self) -> EsdicawtSpecResult<SdCwtIssued<Value, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>> {
+    pub fn generic_sd_cwt(&self) -> EsdicawtSpecResult<SdCwtIssued<Value, IssuerProtectedClaims, IssuerUnprotectedClaims>> {
         let sd_kbt_protected = self.protected.upcast_value()?;
         let kcwt = sd_kbt_protected
             .into_map()?
@@ -25,11 +24,11 @@ impl<
             .find_map(|(k, v)| matches!(k, Value::Integer(i) if i == COSE_HEADER_KCWT.into()).then_some(v))
             .ok_or(EsdicawtSpecError::ImplementationError("Invalid SD-KBT, missing kcwt"))?;
 
-        let sd_cwt = kcwt.deserialized::<SdCwtIssued<Value, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>>();
+        let sd_cwt = kcwt.deserialized::<SdCwtIssued<Value, IssuerProtectedClaims, IssuerUnprotectedClaims>>();
 
         #[cfg(feature = "backward")]
         let sd_cwt = sd_cwt.or_else(|_| {
-            kcwt.deserialized::<crate::key_binding::InlinedCbor<SdCwtIssued<Value, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>>>()?
+            kcwt.deserialized::<crate::key_binding::InlinedCbor<SdCwtIssued<Value, IssuerProtectedClaims, IssuerUnprotectedClaims>>>()?
                 .try_into_value()
         });
 
@@ -42,9 +41,9 @@ impl<
     /// * or computed the Redacted Claim Hashes over the raw disclosure instead of wrapping it in a bstr. Since the whole
     ///   SD-CWT uses the same one, only the first disclosure is checked.
     ///
-    /// `None` when the 'kcwt' is inlined and there is no disclosure to tell.
+    /// `None` when the 'kcwt' is inlined and there is no disclosure to tell. `hasher` is the one of the 'sd_alg' of the SD-CWT.
     #[cfg(feature = "backward")]
-    pub fn is_draft_08(&self) -> Option<bool> {
+    pub fn is_draft_08(&self, hasher: std::rc::Rc<dyn digest::DynDigest>) -> Option<bool> {
         use crate::{blinded_claims::SaltedEntry, redacted_claims::ToRedacted as _};
 
         let kcwt_is_bstr = self
@@ -90,9 +89,9 @@ impl<
 
         let is_redacted = |digest: &[u8]| values.iter().any(|v| contains_redacted_hash(v, digest));
 
-        if is_redacted(&first.to_redacted::<Hasher>().ok()?) {
+        if is_redacted(&first.to_redacted_detached_hasher(hasher.clone()).ok()?) {
             Some(false)
-        } else if is_redacted(&first.old_to_redacted::<Hasher>().ok()?) {
+        } else if is_redacted(&first.old_to_redacted_detached_hasher(hasher).ok()?) {
             Some(true)
         } else {
             None

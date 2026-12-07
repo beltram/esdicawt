@@ -25,6 +25,5 @@ super::vendor_holder!(
     Ed448Holder,
     signer: ed448_goldilocks::SigningKey,
     verifier: ed448_goldilocks::VerifyingKey,
-    default_hasher: sha2::Sha512,
     verifying_key: ed448_goldilocks::SigningKey::verifying_key
 );

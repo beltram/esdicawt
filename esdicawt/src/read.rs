@@ -53,24 +53,23 @@ pub enum EsdicawtReadError {
     CustomError(#[from] Box<dyn core::error::Error + Send + Sync>),
 }
 
-impl<IssuerPayloadClaims: Select, Hasher: digest::Digest + digest::FixedOutputReset + Clone + 'static, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims>
-    SdCwtRead for SdCwtIssued<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>
+impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims> SdCwtRead
+    for SdCwtIssued<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims>
 {
 }
 
-impl<IssuerPayloadClaims: Select, Hasher: digest::Digest + digest::FixedOutputReset + Clone + 'static, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims>
-    SdCwtRead for SdCwtVerified<IssuerPayloadClaims, Hasher, IssuerProtectedClaims, IssuerUnprotectedClaims>
+impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims> SdCwtRead
+    for SdCwtVerified<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims>
 {
 }
 
 impl<
     IssuerPayloadClaims: Select,
-    Hasher: digest::Digest + digest::FixedOutputReset + Clone + 'static,
     KbtPayloadClaims: CustomClaims,
     IssuerProtectedClaims: CustomClaims,
     IssuerUnprotectedClaims: CustomClaims,
     KbtProtectedClaims: CustomClaims,
     KbtUnprotectedClaims: CustomClaims,
-> SdCwtRead for KbtCwt<IssuerPayloadClaims, Hasher, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>
+> SdCwtRead for KbtCwt<IssuerPayloadClaims, KbtPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, KbtProtectedClaims, KbtUnprotectedClaims>
 {
 }
