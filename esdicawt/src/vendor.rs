@@ -329,15 +329,11 @@ mod tests {
         sd_kbt
     }
 
-    /// A relying party accepting any holder whose key is a `V`
-    struct TestVerifier<V>(core::marker::PhantomData<V>);
+    /// A relying party accepting any holder
+    struct TestVerifier;
 
-    impl<V> crate::Verifier for TestVerifier<V>
-    where
-        V: CoseVerifier + PartialEq + for<'a> TryFrom<&'a KeyConfirmation, Error = cose_key::confirmation::CoseKeyConfirmationError>,
-    {
+    impl crate::Verifier for TestVerifier {
         type Error = VendorError;
-        type HolderVerifier = V;
         type IssuerProtectedClaims = NoClaims;
         type IssuerUnprotectedClaims = NoClaims;
         type IssuerPayloadClaims = Value;
@@ -357,19 +353,20 @@ mod tests {
         assert_eq!(issuer.signer().algorithm(), alg);
         assert_eq!(holder.signer().algorithm(), alg);
 
-        let cnf = holder.verifier().try_into().unwrap();
+        let cnf: KeyConfirmation = holder.verifier().try_into().unwrap();
         assert!(H::Verifier::try_from(&cnf).unwrap() == *holder.verifier());
-        let sd_cwt = issue_and_verify(issuer, issuer_vk, cnf, sd_alg);
+        let other_cnf: KeyConfirmation = other_holder.verifier().try_into().unwrap();
+        let sd_cwt = issue_and_verify(issuer, issuer_vk, cnf.clone(), sd_alg);
         let sd_kbt = present_and_verify(holder, &sd_cwt, cks);
 
-        let verifier = TestVerifier::<H::Verifier>(core::marker::PhantomData);
+        let verifier = TestVerifier;
         let params = crate::VerifierParams {
             expected_subject: "https://example.com/alice",
             expected_kbt_audience: &["https://example.com/verifier"],
             ..Default::default()
         };
-        crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(holder.verifier()), cks).unwrap();
-        assert!(crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(other_holder.verifier()), cks).is_err());
+        crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(&cnf), cks).unwrap();
+        assert!(crate::Verifier::verify_sd_kbt(&verifier, &sd_kbt, &params, Some(&other_cnf), cks).is_err());
 
         // the issuer's signature is checked against the CoseKeySet: another issuer's key fails it
         let (_, other_cks) = ed25519_issuer();

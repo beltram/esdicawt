@@ -65,6 +65,38 @@ pub fn validate_signature(_alg: &iana::Algorithm, _tbs: &[u8], _signature: &Vec<
     Err(SignatureVerifierError::NoSigner)
 }
 
+/// Verifies a signature with the key of a [cose_key::confirmation::KeyConfirmation], e.g. the one of a holder in an SD-CWT
+#[cfg(any(
+    feature = "ed25519",
+    feature = "ed448",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa-44",
+    feature = "ml-dsa-65",
+    feature = "ml-dsa-87"
+))]
+#[allow(clippy::ptr_arg)] // `KeyConfirmation` verifies `Vec<u8>` signatures
+pub fn validate_key_confirmation_signature(tbs: &[u8], signature: &Vec<u8>, cnf: &cose_key::confirmation::KeyConfirmation) -> Result<(), signature::Error> {
+    signature::Verifier::verify(cnf, tbs, signature)
+}
+
+/// Without an algorithm feature, no signature can be verified
+#[cfg(not(any(
+    feature = "ed25519",
+    feature = "ed448",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa-44",
+    feature = "ml-dsa-65",
+    feature = "ml-dsa-87"
+)))]
+#[allow(clippy::ptr_arg)]
+pub fn validate_key_confirmation_signature(_tbs: &[u8], _signature: &Vec<u8>, _cnf: &cose_key::confirmation::KeyConfirmation) -> Result<(), signature::Error> {
+    Err(signature::Error::new())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SignatureVerifierError {
     #[error("This algorithm is not supported")]

@@ -43,6 +43,8 @@ pub enum SdCwtVerifierError<CustomError: Send + Sync> {
     UnsupportedKeyConfirmation,
     #[error("The Key Confirmation in the SD-KBT is not the expected one")]
     UnexpectedKeyConfirmation,
+    #[error("The 'alg' of the SD-KBT is not the one of the Key Confirmation in the SD-CWT")]
+    KeyConfirmationAlgorithmMismatch,
     // FIXME: have tests enforcing this
     #[error("Disclosure hash collision")]
     DisclosureHashCollision,

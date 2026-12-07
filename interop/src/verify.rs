@@ -1,6 +1,5 @@
 use crate::{
     VerifyArgs,
-    keys::AnyVerifyingKey,
     token::{Sign1, encode, issuer_keyset, label_is, map_get, read_stdin, time_verification, unsupported, write_stdout},
 };
 use ciborium::Value;
@@ -91,7 +90,6 @@ pub struct CliVerifier;
 
 impl Verifier for CliVerifier {
     type Error = std::convert::Infallible;
-    type HolderVerifier = AnyVerifyingKey;
     type IssuerProtectedClaims = NoClaims;
     type IssuerUnprotectedClaims = NoClaims;
     type IssuerPayloadClaims = Value;
