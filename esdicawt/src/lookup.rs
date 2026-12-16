@@ -10,16 +10,15 @@ use crate::{
 use ciborium::Value;
 use esdicawt_spec::blinded_claims::SaltedArrayHashing;
 pub use model::{Query, QueryElement};
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc};
 
 pub trait TokenQuery {
     fn query(&self, query: Query) -> EsdicawtSpecResult<Option<Value>>;
 }
 
 /// Allows reading claims in a SD-CWT even when they are redacted. `hasher` is the one of the 'sd_alg' of the SD-CWT
-pub fn query(salted_array: &mut SaltedArrayHashing, payload: &Value, mut q: Query, hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Option<Value>> {
-    q.0.reverse();
-    query_inner(salted_array, payload, q.0, hasher)
+pub fn query(salted_array: &mut SaltedArrayHashing, payload: &Value, q: Query, hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Option<Value>> {
+    query_inner(salted_array, Cow::Borrowed(payload), &q, hasher)
 }
 
 /// Allows reading claims in a SD-CWT even when they are redacted. `hasher` is the one of the 'sd_alg' of the SD-CWT
@@ -49,15 +48,20 @@ fn sd_alg_hasher(sd_alg: crate::spec::SdHashAlg) -> EsdicawtSpecResult<Rc<dyn di
 }
 
 // recursion is as deep as the query is long
-fn query_inner(salted_array: &mut SaltedArrayHashing, payload: &Value, mut query: Vec<QueryElement>, hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Option<Value>> {
-    let mut value = match query.pop() {
-        Some(QueryElement::ClaimName(claim_name)) => {
+fn query_inner(salted_array: &mut SaltedArrayHashing, payload: Cow<'_, Value>, query: &[QueryElement], hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Option<Value>> {
+    let payload = &*payload;
+    let (element, rest) = match query.split_first() {
+        Some(split) => split,
+        None => return Ok(None),
+    };
+    let next = match element {
+        QueryElement::ClaimName(claim_name) => {
             let map = payload.as_map().ok_or(EsdicawtSpecError::LookupError("Query label not in an map"))?;
             let name_label = claim_name.to_cbor_value()?;
 
             // check the presence in the payload
-            match map.iter().find_map(|(k, v)| (k == &name_label).then(|| v.clone())) {
-                Some(v) => v,
+            match map.iter().find_map(|(k, v)| (k == &name_label).then_some(v)) {
+                Some(next) => Cow::Borrowed(next),
                 None => {
                     // if not in the payload, we will look in the salted array
                     const RCKS_KEY: Value = Value::Simple(RedactedClaimKeys::CWT_LABEL);
@@ -72,34 +76,34 @@ fn query_inner(salted_array: &mut SaltedArrayHashing, payload: &Value, mut query
 
                     // the other claims of this mapping are not looked up any further, so they can be removed on the way
                     let Some(value) = rcks.0.iter().find_map(|rck| match salted_array.remove_lazy(rck, &hasher)?.into_owned() {
-                        SaltedEntry::Claim(sc) if sc.name == claim_name => Some(sc.value),
+                        SaltedEntry::Claim(sc) if sc.name == *claim_name => Some(sc.value),
                         _ => None,
                     }) else {
                         return Ok(None);
                     };
-                    value
+                    Cow::Owned(value)
                 }
             }
         }
-        Some(QueryElement::Index(index)) => {
+        QueryElement::Index(index) => {
             let array = payload.as_array().ok_or(EsdicawtSpecError::LookupError("Query index not in an array"))?;
-            match array.get(index) {
+            match array.get(*index) {
                 Some(Value::Tag(REDACTED_CLAIM_ELEMENT_TAG, searched)) => {
                     let searched = searched.as_bytes().ok_or(EsdicawtSpecError::LookupError("Redacted claim element should be a bstr"))?;
                     match salted_array.remove_lazy(searched, &hasher).map(|found| found.into_owned()) {
-                        Some(SaltedEntry::Element(se)) => se.value,
+                        Some(SaltedEntry::Element(se)) => Cow::Owned(se.value),
                         _ => return Ok(None),
                     }
                 }
-                Some(v) => v.clone(),
+                Some(v) => Cow::Borrowed(v),
                 None => return Ok(None),
             }
         }
-        _ => return Ok(None),
     };
-    match &query[..] {
+    match rest {
+        // the looked up value is never the payload root since the query is not empty
         [] => {
-            // the looked up value is never the payload root since the query is not empty
+            let mut value = next.into_owned();
             walk_nested::<EsdicawtSpecError>(hasher, &mut value, salted_array).map_err(|e| match e {
                 crate::SdCwtVerifierError::SpecError(e) => e,
                 crate::SdCwtVerifierError::CborValueError(e) => e.into(),
@@ -107,7 +111,7 @@ fn query_inner(salted_array: &mut SaltedArrayHashing, payload: &Value, mut query
             })?;
             Ok(Some(value))
         }
-        _ => query_inner(salted_array, &value, query, hasher),
+        _ => query_inner(salted_array, next, rest, hasher),
     }
 }
 
