@@ -85,3 +85,8 @@ workspace = true
 name = "verify"
 path = "benches/verify.rs"
 harness = false
+
+[[bench]]
+name = "lookup"
+path = "benches/lookup.rs"
+harness = false
