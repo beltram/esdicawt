@@ -1,11 +1,9 @@
 use crate::{
     CborExt, Status, StatusList,
-    issuer::{
-        StatusListToken, StatusListTokenBuilder,
-        cose::{LABEL_TYPE, MEDIATYPE_STATUS_LIST_CWT},
-    },
+    issuer::{StatusListToken, StatusListTokenBuilder, cose::MEDIATYPE_STATUS_LIST_CWT},
 };
 use ciborium::Value;
+use coset::Label;
 use coset::{
     Algorithm, AsCborValue, CborSerializable, TaggedCborSerializable,
     cwt::{ClaimName, Timestamp},
@@ -20,7 +18,9 @@ impl<St: Status> serde::Serialize for StatusListToken<St> {
         if let Some(alg) = self.alg {
             protected_builder = protected_builder.algorithm(alg);
         }
-        let protected = protected_builder.value(LABEL_TYPE, Value::Text(MEDIATYPE_STATUS_LIST_CWT.to_string())).build();
+        let protected = protected_builder
+            .value(coset::iana::HeaderParameter::ObjectContentType as i64, Value::Text(MEDIATYPE_STATUS_LIST_CWT.to_string()))
+            .build();
 
         let mut unprotected_builder = coset::HeaderBuilder::new();
         if let Some(kid) = self.key_id.clone() {
@@ -72,6 +72,26 @@ impl<'de, S: Status> serde::Deserialize<'de> for StatusListToken<S> {
             return Err(D::Error::custom("Invalid CoseSign1, should be tagged"));
         };
         let sign1 = coset::CoseSign1::from_cbor_value(*value).map_err(D::Error::custom)?;
+
+        // draft-ietf-oauth-status-list-21 §5.2: the protected header MUST contain the `type` claim
+        // (label 16), either as the "application/statuslist+cwt" media type, or as its registered
+        // CoAP Content-Format ID (an unsigned integer) as defined in RFC 9596. A missing or
+        // unexpected type makes the token non-conformant: reject it outright.
+        let type_header = sign1.protected.header.rest.iter().find_map(|(l, v)| match l {
+            Label::Int(l) if *l == coset::iana::HeaderParameter::ObjectContentType as i64 => Some(v),
+            _ => None,
+        });
+        match type_header {
+            Some(Value::Text(t)) if t == MEDIATYPE_STATUS_LIST_CWT => {}
+            // CoAP Content-Format ID of "application/statuslist+cwt": unsigned integer (major type 0)
+            Some(Value::Integer(content_format)) if *content_format >= 0i64.into() => {}
+            _ => {
+                return Err(D::Error::custom(
+                    "Invalid CoseSign1, the protected header must carry claim 16 (type) as \
+                     \"application/statuslist+cwt\" or as its CoAP Content-Format ID",
+                ));
+            }
+        }
 
         sign1.protected.header.alg.inspect(|alg| {
             if let Algorithm::Assigned(alg) = alg {
@@ -141,5 +161,104 @@ mod tests {
 
         let output = StatusListToken::from_cbor_bytes(&ser).unwrap();
         assert_eq!(input, output);
+    }
+
+    // draft-ietf-oauth-status-list-21 §5.2: a Status List Token without a (valid) claim 16 in its
+    // protected header MUST be rejected
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn should_reject_wrong_type_header() {
+        let status_list = StatusList::<RawStatus<1>>::from_slice(&[0xB9, 0xA3], None);
+        let input = StatusListToken {
+            alg: Some(coset::iana::Algorithm::EdDSA),
+            key_id: None,
+            sub: "https://sub.com".parse().unwrap(),
+            iat: 40,
+            exp: Some(41),
+            ttl: Some(42),
+            status_list,
+            signature: b"signature".to_vec().into(),
+        };
+        let ser = input.to_cbor_bytes().unwrap();
+
+        // 1. claim 16 stripped entirely
+        let token = coset::CoseSign1::from_tagged_slice(&ser).unwrap();
+        let stripped = coset::CoseSign1Builder::new()
+            .protected(coset::HeaderBuilder::new().algorithm(coset::iana::Algorithm::EdDSA).build())
+            .unprotected(token.unprotected.clone())
+            .payload(token.payload.clone().unwrap_or_default())
+            .signature(token.signature)
+            .build()
+            .to_tagged_vec()
+            .unwrap();
+        assert!(stripped != ser); // sanity: we changed the token
+        assert!(StatusListToken::<RawStatus<1>>::from_cbor_bytes(&stripped).is_err());
+    }
+
+    // draft-ietf-oauth-status-list-21 §5.2 with RFC 9596: claim 16 as a CoAP Content-Format ID
+    // (unsigned integer) MUST be accepted
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn should_accept_coap_content_format() {
+        let status_list = StatusList::<RawStatus<1>>::from_slice(&[0xB9, 0xA3], None);
+        let input = StatusListToken {
+            alg: Some(coset::iana::Algorithm::EdDSA),
+            key_id: None,
+            sub: "https://sub.com".parse().unwrap(),
+            iat: 40,
+            exp: Some(41),
+            ttl: Some(42),
+            status_list,
+            signature: b"signature".to_vec().into(),
+        };
+        let ser = input.to_cbor_bytes().unwrap();
+        let token = coset::CoseSign1::from_tagged_slice(&ser).unwrap();
+
+        // swap the text media type for a compact CoAP Content-Format ID (RFC 9596)
+        let coap = {
+            let mut protected = token.protected.header.clone();
+            let idx = protected
+                .rest
+                .iter()
+                .position(|(l, _)| matches!(l, coset::Label::Int(l) if *l == coset::iana::HeaderParameter::ObjectContentType as i64))
+                .unwrap();
+            if let Some((_, content_format)) = protected.rest.get_mut(idx) {
+                *content_format = Value::Integer(27000i64.into());
+            }
+            coset::CoseSign1Builder::new()
+                .protected(protected)
+                .unprotected(token.unprotected.clone())
+                .payload(token.payload.clone().unwrap())
+                .signature(token.signature.clone())
+                .build()
+                .to_tagged_vec()
+                .unwrap()
+        };
+
+        // the integer form decodes fine
+        let output = StatusListToken::<RawStatus<1>>::from_cbor_bytes(&coap).unwrap();
+        assert_eq!(input, output);
+
+        // but a negative integer is not a valid Content-Format ID
+        let negative = {
+            let mut protected = token.protected.header.clone();
+            let idx = protected
+                .rest
+                .iter()
+                .position(|(l, _)| matches!(l, coset::Label::Int(l) if *l == coset::iana::HeaderParameter::ObjectContentType as i64))
+                .unwrap();
+            if let Some((_, content_format)) = protected.rest.get_mut(idx) {
+                *content_format = Value::Integer((-1i64).into());
+            }
+            coset::CoseSign1Builder::new()
+                .protected(protected)
+                .unprotected(token.unprotected.clone())
+                .payload(token.payload.clone().unwrap())
+                .signature(token.signature)
+                .build()
+                .to_tagged_vec()
+                .unwrap()
+        };
+        assert!(StatusListToken::<RawStatus<1>>::from_cbor_bytes(&negative).is_err());
     }
 }
