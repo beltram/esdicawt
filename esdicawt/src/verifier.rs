@@ -605,6 +605,18 @@ pub trait VerifierWithStatus: Verifier {
         // - get it from a database in case it was already set by another thread
         // - last, fetch it from Status issuer in case it's nowhere to be found
         if let Some(status_token) = self.get_status_token(status_url.as_str(), status_list_cks).await? {
+            // draft-ietf-oauth-status-list-21 §5.2 and §8.3: the subject claim (sub or 2) of the
+            // Status List Token MUST be equal to the uri claim in the status_list object of the
+            // Referenced Token. Note: this compares the uri *as it appears in the Referenced Token*,
+            // before any rewriting an implementation may do to actually fetch the token.
+            if status_token.sub != *status_url {
+                return Err(SdCwtStatusVerifierError::SubjectUriMismatch {
+                    sub: status_token.sub.clone(),
+                    uri: status_url.clone(),
+                }
+                .into());
+            }
+
             // verify time claims of the StatusListToken
             let validation_time = status_list_params.artificial_time.map_or_else(|| elapsed_since_epoch().as_secs(), |t| t as u64);
             let status_token_time = TimeClaims::new(Some(status_token.iat), status_token.exp, None, status_list_params.time_verification);
@@ -1245,7 +1257,7 @@ mod tests {
             .verify_sd_kbt_with_status(&sd_kbt, verifier_params, status_list_verifier_params, None, &cks, status_list_cks)
             .await
             .unwrap_err();
-        std::assert_matches!(err, SdCwtVerifierError::StatusError(SdCwtStatusVerifierError::StatusNotFound(uri)) if uri == status_uri);
+        assert!(matches!(err, SdCwtVerifierError::StatusError(e) if matches!(*e, SdCwtStatusVerifierError::StatusNotFound(ref uri) if *uri == status_uri)));
 
         // 3. status at index is not valid
         status_list.set(64, OauthStatus::Invalid);
@@ -1255,7 +1267,7 @@ mod tests {
             .verify_sd_kbt_with_status(&sd_kbt, verifier_params, status_list_verifier_params, None, &cks, status_list_cks)
             .await
             .unwrap_err();
-        std::assert_matches!(err, SdCwtVerifierError::StatusError(SdCwtStatusVerifierError::StatusInvalid(uri)) if uri == status_uri);
+        assert!(matches!(err, SdCwtVerifierError::StatusError(e) if matches!(*e, SdCwtStatusVerifierError::StatusInvalid(ref uri) if *uri == status_uri)));
 
         // 4. index is out of bounds
         let short_status_list = StatusList::<OauthStatus>::with_capacity(1 << 6, None);
@@ -1265,7 +1277,7 @@ mod tests {
             .verify_sd_kbt_with_status(&sd_kbt, verifier_params, status_list_verifier_params, None, &cks, status_list_cks)
             .await
             .unwrap_err();
-        std::assert_matches!(err, SdCwtVerifierError::StatusError(SdCwtStatusVerifierError::IndexOutOfBounds(uri)) if uri == status_uri);
+        assert!(matches!(err, SdCwtVerifierError::StatusError(e) if matches!(*e, SdCwtStatusVerifierError::IndexOutOfBounds(ref uri) if *uri == status_uri)));
 
         // 5. ensure we don't have an off by one issue
         issuer_params.status.status_list_bit_index = 63;
@@ -1284,7 +1296,24 @@ mod tests {
         let fake_status_token_signer = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let fake_status_list_cks = CoseKeySet::builder().with(&fake_status_token_signer.verifying_key()).unwrap().build();
         let err = verifier.verify_status_token(&status_token.to_cbor_bytes().unwrap(), &fake_status_list_cks).unwrap_err();
-        std::assert_matches!(err, SdCwtVerifierError::StatusError(SdCwtStatusVerifierError::InvalidStatusTokenSignature(_)));
+        assert!(matches!(err, SdCwtVerifierError::StatusError(e) if matches!(*e, SdCwtStatusVerifierError::InvalidStatusTokenSignature(_))));
+
+        // 7. draft-ietf-oauth-status-list-21 §5.2/§8.3: the Status List Token's sub MUST equal
+        // the Referenced Token's status_list uri
+        let wrong_sub_params = StatusListIssuerParams {
+            uri: "https://example.com/statuslists/666".parse().unwrap(),
+            ..status_list_issuer_params.clone()
+        };
+        let wrong_sub_token = status_issuer.issue_status_list_token(&status_list, wrong_sub_params).unwrap();
+        verifier.clear_cache();
+        verifier.insert_status_in_cache(&status_uri, wrong_sub_token.to_cbor_bytes().unwrap(), &cks);
+        let err = verifier
+            .verify_sd_kbt_with_status(&sd_kbt, verifier_params, status_list_verifier_params, None, &cks, status_list_cks)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, SdCwtVerifierError::StatusError(e) if matches!(*e, SdCwtStatusVerifierError::SubjectUriMismatch { ref sub, ref uri } if sub.as_str() == "https://example.com/statuslists/666" && *uri == status_uri))
+        );
     }
 
     #[test]

@@ -52,7 +52,8 @@ pub enum SdCwtVerifierError<CustomError: Send + Sync> {
     OrphanDisclosure,
     #[cfg(feature = "status")]
     #[error(transparent)]
-    StatusError(#[from] SdCwtStatusVerifierError),
+    // boxed to keep [SdCwtVerifierError] below the large-error size clippy complains about
+    StatusError(Box<SdCwtStatusVerifierError>),
     #[error("SD-CWT MUST NOT contain duplicate map keys")]
     DuplicateMapKeys,
     #[error("Malformed SD-CWT because {0}")]
@@ -68,6 +69,13 @@ pub enum SdCwtVerifierError<CustomError: Send + Sync> {
 }
 
 #[cfg(feature = "status")]
+impl<CustomError: Send + Sync> From<SdCwtStatusVerifierError> for SdCwtVerifierError<CustomError> {
+    fn from(e: SdCwtStatusVerifierError) -> Self {
+        Self::StatusError(Box::new(e))
+    }
+}
+
+#[cfg(feature = "status")]
 #[derive(Debug, thiserror::Error)]
 pub enum SdCwtStatusVerifierError {
     #[error("Status not found at {0:?}")]
@@ -79,6 +87,10 @@ pub enum SdCwtStatusVerifierError {
     /// It's okay to differentiate from [StatusInvalid], the StatusList is public so this cannot be used as an oracle
     #[error("Status index out of bounds at {0:?}")]
     IndexOutOfBounds(url::Url),
+    /// The `sub` (subject) claim of the Status List Token MUST be equal to the `uri` claim of the
+    /// Referenced Token's `status_list` (draft-ietf-oauth-status-list-21 §5.2 and §8.3)
+    #[error("Status List Token subject {sub:?} does not match the Referenced Token's status_list uri {uri:?}")]
+    SubjectUriMismatch { sub: url::Url, uri: url::Url },
     #[error(transparent)]
     InvalidStatusTokenSignature(#[from] SignatureVerifierError),
 }
