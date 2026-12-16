@@ -47,7 +47,6 @@ fn sd_alg_hasher(sd_alg: crate::spec::SdHashAlg) -> EsdicawtSpecResult<Rc<dyn di
     })
 }
 
-// recursion is as deep as the query is long
 fn query_inner(salted_array: &mut SaltedArrayHashing, payload: Cow<'_, Value>, query: &[QueryElement], hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Option<Value>> {
     let payload = &*payload;
     let (element, rest) = match query.split_first() {
@@ -75,9 +74,12 @@ fn query_inner(salted_array: &mut SaltedArrayHashing, payload: Cow<'_, Value>, q
                     };
 
                     // the other claims of this mapping are not looked up any further, so they can be removed on the way
-                    let Some(value) = rcks.0.iter().find_map(|rck| match salted_array.remove_lazy(rck, &hasher)?.into_owned() {
-                        SaltedEntry::Claim(sc) if sc.name == *claim_name => Some(sc.value),
-                        _ => None,
+                    let keys = rcks.0.iter().map(|rck| &**rck).collect::<Vec<&[u8]>>();
+                    let is_sought = |entry: &SaltedEntry<_>| matches!(entry, SaltedEntry::Claim(sc) if sc.name == *claim_name);
+                    let found = salted_array.remove_lazy_where(&keys, &hasher, is_sought);
+                    let Some(value) = found.and_then(|entry| match entry.into_owned() {
+                        SaltedEntry::Claim(sc) => Some(sc.value),
+                        _ => None, // the matching entry was checked to be a claim
                     }) else {
                         return Ok(None);
                     };
