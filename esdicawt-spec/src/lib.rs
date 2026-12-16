@@ -67,7 +67,6 @@ pub const CWT_CLAIM_CNONCE: i64 = coset::iana::CwtClaimName::CNonce as i64;
 
 pub const CWT_CLAIM_CTI: i64 = coset::iana::CwtClaimName::Cti as i64;
 
-pub const CWT_MEDIA_TYPE: i64 = 16;
 pub const MEDIA_TYPE_SD_CWT: u16 = 293;
 pub const MEDIA_TYPE_KB_CWT: u16 = 294;
 

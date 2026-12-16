@@ -3,7 +3,7 @@ use coset::AsCborValue;
 use serde::ser::SerializeMap;
 
 use super::KbtProtected;
-use crate::{COSE_HEADER_KCWT, CWT_CLAIM_ALG, CWT_MEDIA_TYPE, CustomClaims, CwtAny, MEDIA_TYPE_KB_CWT, Select, issuance::SdCwtIssued};
+use crate::{COSE_HEADER_KCWT, CWT_CLAIM_ALG, CustomClaims, CwtAny, MEDIA_TYPE_KB_CWT, Select, issuance::SdCwtIssued};
 
 impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnprotectedClaims: CustomClaims, Extra: CustomClaims> serde::Serialize
     for KbtProtected<IssuerPayloadClaims, IssuerProtectedClaims, IssuerUnprotectedClaims, Extra>
@@ -23,7 +23,7 @@ impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnp
         let map_size = 3 + extras.len();
         let mut map = serializer.serialize_map(Some(map_size))?;
 
-        map.serialize_entry(&CWT_MEDIA_TYPE, &MEDIA_TYPE_KB_CWT)?;
+        map.serialize_entry(&(coset::iana::HeaderParameter::ObjectContentType as i64), &MEDIA_TYPE_KB_CWT)?;
 
         let alg = (*self.alg).clone().to_cbor_value().map_err(|e| S::Error::custom(format!("Cannot set Alg: {e}")))?;
         map.serialize_entry(&CWT_CLAIM_ALG, &alg)?;
@@ -61,7 +61,7 @@ impl<'de, IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, Issu
                 while let Some((k, v)) = map.next_entry::<Value, Value>()? {
                     match k {
                         Value::Integer(label) => match label.try_into() {
-                            Ok(CWT_MEDIA_TYPE) => {
+                            Ok(object_content_type) if object_content_type == coset::iana::HeaderParameter::ObjectContentType as i64 => {
                                 let media_type = v.into_integer().map_err(|_| A::Error::custom("SD-KBT media type MUST be a CoAP content format"))?;
                                 if media_type != MEDIA_TYPE_KB_CWT.into() {
                                     return Err(A::Error::custom(format!("Invalid SD-KBT media-type, MUST be {MEDIA_TYPE_KB_CWT}")));
@@ -154,7 +154,7 @@ impl<IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, IssuerUnp
         let builder = builder.value(COSE_HEADER_KCWT, kbtp.kcwt.to_cbor_value()?);
 
         // map typ
-        let builder = builder.value(CWT_MEDIA_TYPE, Value::Integer(MEDIA_TYPE_KB_CWT.into()));
+        let builder = builder.value(coset::iana::HeaderParameter::ObjectContentType as i64, Value::Integer(MEDIA_TYPE_KB_CWT.into()));
 
         Ok(builder.build())
     }

@@ -3,7 +3,7 @@ use coset::AsCborValue;
 use serde::ser::SerializeMap;
 
 use super::SdProtected;
-use crate::{COSE_HEADER_SD_ALG, CWT_CLAIM_ALG, CWT_MEDIA_TYPE, CustomClaims, MEDIA_TYPE_SD_CWT, SdHashAlg};
+use crate::{COSE_HEADER_SD_ALG, CWT_CLAIM_ALG, CustomClaims, MEDIA_TYPE_SD_CWT, SdHashAlg};
 
 impl<Extra: CustomClaims> serde::Serialize for SdProtected<Extra> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -25,7 +25,7 @@ impl<Extra: CustomClaims> serde::Serialize for SdProtected<Extra> {
         let map_size = 2 + sd_alg_size + extras.len();
         let mut map = serializer.serialize_map(Some(map_size))?;
 
-        map.serialize_entry(&CWT_MEDIA_TYPE, &MEDIA_TYPE_SD_CWT)?;
+        map.serialize_entry(&(coset::iana::HeaderParameter::ObjectContentType as i64), &MEDIA_TYPE_SD_CWT)?;
 
         let alg = (*self.alg).clone().to_cbor_value().map_err(|e| S::Error::custom(format!("Cannot set Alg: {e}")))?;
         map.serialize_entry(&CWT_CLAIM_ALG, &alg)?;
@@ -60,7 +60,7 @@ impl<'de, Extra: CustomClaims> serde::Deserialize<'de> for SdProtected<Extra> {
                 while let Some((k, v)) = map.next_entry::<Value, Value>()? {
                     match k {
                         Value::Integer(label) => match label.try_into() {
-                            Ok(CWT_MEDIA_TYPE) => {
+                            Ok(object_content_type) if object_content_type == coset::iana::HeaderParameter::ObjectContentType as i64 => {
                                 let media_type = v.into_integer().map_err(|_| A::Error::custom("SD-CWT media type MUST be a CoAP content format"))?;
                                 if media_type != MEDIA_TYPE_SD_CWT.into() {
                                     return Err(A::Error::custom(format!("Invalid SD-CWT media-type, MUST be {MEDIA_TYPE_SD_CWT}")));
@@ -112,7 +112,10 @@ mod tests {
 
     #[test]
     fn should_default_sd_alg_to_sha256_when_absent() {
-        let bytes = cbor!({ CWT_MEDIA_TYPE => MEDIA_TYPE_SD_CWT, CWT_CLAIM_ALG => -8 }).unwrap().to_cbor_bytes().unwrap();
+        let bytes = cbor!({ coset::iana::HeaderParameter::ObjectContentType as i64 => MEDIA_TYPE_SD_CWT, CWT_CLAIM_ALG => -8 })
+            .unwrap()
+            .to_cbor_bytes()
+            .unwrap();
         let protected = SdProtected::<NoClaims>::from_cbor_bytes(&bytes).unwrap();
         assert_eq!(protected.sd_alg, None);
         assert_eq!(protected.sd_alg(), SdHashAlg::Sha256);
@@ -122,7 +125,7 @@ mod tests {
 
     #[test]
     fn should_use_sd_alg_when_present() {
-        let bytes = cbor!({ CWT_MEDIA_TYPE => MEDIA_TYPE_SD_CWT, CWT_CLAIM_ALG => -8, COSE_HEADER_SD_ALG => SdHashAlg::Sha384 as i64 })
+        let bytes = cbor!({ coset::iana::HeaderParameter::ObjectContentType as i64 => MEDIA_TYPE_SD_CWT, CWT_CLAIM_ALG => -8, COSE_HEADER_SD_ALG => SdHashAlg::Sha384 as i64 })
             .unwrap()
             .to_cbor_bytes()
             .unwrap();

@@ -10,8 +10,8 @@ use crate::{
     },
     spec::{
         COSE_HEADER_SD_ALG, COSE_HEADER_SD_CLAIMS, CWT_CLAIM_AUDIENCE, CWT_CLAIM_CNONCE, CWT_CLAIM_CTI, CWT_CLAIM_EXPIRES_AT, CWT_CLAIM_ISSUED_AT, CWT_CLAIM_ISSUER,
-        CWT_CLAIM_KEY_CONFIRMATION, CWT_CLAIM_NOT_BEFORE, CWT_CLAIM_SUBJECT, CWT_MEDIA_TYPE, CustomClaims, CwtAny, MEDIA_TYPE_SD_CWT, SdHashAlg, Select, TO_BE_REDACTED_TAG,
-        issuance::SdCwtIssued, reexports::coset,
+        CWT_CLAIM_KEY_CONFIRMATION, CWT_CLAIM_NOT_BEFORE, CWT_CLAIM_SUBJECT, CustomClaims, CwtAny, MEDIA_TYPE_SD_CWT, SdHashAlg, Select, TO_BE_REDACTED_TAG, issuance::SdCwtIssued,
+        reexports::coset,
     },
 };
 use ciborium::Value;
@@ -76,7 +76,7 @@ pub trait Issuer {
 
         let mut protected_builder = coset::HeaderBuilder::new()
             .algorithm(alg)
-            .value(CWT_MEDIA_TYPE, Value::Integer(MEDIA_TYPE_SD_CWT.into()))
+            .value(coset::iana::HeaderParameter::ObjectContentType as i64, Value::Integer(MEDIA_TYPE_SD_CWT.into()))
             .value(COSE_HEADER_SD_ALG, Value::Integer((self.hash_algorithm() as i64).into()))
             .key_id(params.key_location.as_bytes().into());
 
