@@ -471,6 +471,48 @@ impl<'a> SaltedArrayHashing<'a> {
                 .map(|(_, se)| se),
         }
     }
+
+    /// Single-pass counterpart of calling [`Self::remove_lazy`] once per key of `keys`: the entries are hashed at most
+    /// once each and scanned only once, instead of being rescanned for every key.
+    ///
+    /// Every entry whose digest is one of `keys` is removed from the array, until the first one for which `is_match`
+    /// returns `true`, which is removed as well and then returned.
+    pub fn remove_lazy_where<M>(&mut self, keys: &[&[u8]], hasher: &Rc<dyn digest::DynDigest>, mut is_match: M) -> Option<GenericSaltedEntry<'a>>
+    where
+        M: FnMut(&SaltedEntry<Value>) -> bool,
+    {
+        let digests = keys.iter().copied().collect::<std::collections::HashSet<_>>();
+        match self {
+            Self::SaltedArrayWithDigests(m) => keys.iter().filter_map(|key| m.remove(*key)).find(|entry| is_match(entry.as_ref())),
+            Self::SaltedArrayToVerify(v) => {
+                let mut idx = 0;
+                while let Some((r, se)) = v.get(idx) {
+                    r.or_init_detached_hasher(se.as_ref(), hasher);
+                    let in_keys = r.get().is_some_and(|digests_of_entry| {
+                        #[cfg(feature = "backward")]
+                        {
+                            let (new, old) = digests_of_entry;
+                            digests.contains(new.as_slice()) || digests.contains(old.as_slice())
+                        }
+                        #[cfg(not(feature = "backward"))]
+                        {
+                            digests.contains(digests_of_entry.as_slice())
+                        }
+                    });
+                    if !in_keys {
+                        idx += 1;
+                        continue;
+                    }
+                    let (_, entry) = v.swap_remove(idx);
+                    if is_match(entry.as_ref()) {
+                        return Some(entry);
+                    }
+                    // the swapped-in element has not been checked yet, so `idx` is not advanced
+                }
+                None
+            }
+        }
+    }
 }
 
 #[cfg(test)]
