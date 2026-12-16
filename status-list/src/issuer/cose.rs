@@ -9,7 +9,6 @@ use signature::{SignatureEncoding, Signer};
 pub mod codec;
 pub mod model;
 
-pub const LABEL_TYPE: i64 = 16;
 pub const MEDIATYPE_STATUS_LIST_CWT: &str = "application/statuslist+cwt";
 
 pub trait StatusListIssuer {
@@ -26,7 +25,7 @@ pub trait StatusListIssuer {
     fn issue_raw_status_list_token<S: Status>(&self, status_list: &StatusList<S>, mut params: StatusListIssuerParams) -> StatusListResult<Vec<u8>> {
         let protected = coset::HeaderBuilder::new()
             .algorithm(self.status_list_token_cwt_algorithm())
-            .value(LABEL_TYPE, Value::Text(MEDIATYPE_STATUS_LIST_CWT.to_string()))
+            .value(coset::iana::HeaderParameter::ObjectContentType as i64, Value::Text(MEDIATYPE_STATUS_LIST_CWT.to_string()))
             .build();
 
         let mut unprotected_builder = coset::HeaderBuilder::new();
