@@ -46,7 +46,11 @@ impl<St: Status> serde::Serialize for StatusListToken<St> {
             payload = payload.claim(CwtClaimName::Ttl, Timestamp::WholeSeconds(ttl as i64).to_cbor_value().map_err(S::Error::custom)?)
         }
 
-        let payload = payload.build().to_vec().map_err(S::Error::custom)?;
+        let mut payload = payload.build();
+        // the claims this crate does not parse into a dedicated field are re-emitted instead of
+        // being dropped, as allowed by draft-ietf-oauth-status-list-21 §5.2
+        payload.rest.extend(self.extra.iter().cloned());
+        let payload = payload.to_vec().map_err(S::Error::custom)?;
 
         let value = coset::CoseSign1Builder::new()
             .protected(protected)
@@ -114,6 +118,7 @@ impl<'de, S: Status> serde::Deserialize<'de> for StatusListToken<S> {
             if let Some(Timestamp::WholeSeconds(exp)) = &claim_set.expiration_time {
                 builder.exp(*exp);
             }
+            let mut extra = vec![];
             for v in claim_set.rest.drain(..) {
                 match v {
                     (ClaimName::Assigned(CwtClaimName::Ttl), Value::Integer(ttl)) => {
@@ -123,9 +128,12 @@ impl<'de, S: Status> serde::Deserialize<'de> for StatusListToken<S> {
                         let status_list = StatusList::<S>::from_cbor_value(&value).map_err(D::Error::custom)?;
                         builder.status_list(status_list);
                     }
-                    _ => {}
+                    // unknown claims are kept so that they survive a round-trip, as allowed by
+                    // draft-ietf-oauth-status-list-21 §5.2 ("The CWT MAY contain other claims")
+                    v => extra.push(v),
                 }
             }
+            builder.extra(extra);
         }
         builder.signature(sign1.signature.into());
 
@@ -152,6 +160,9 @@ mod tests {
             exp: Some(41),
             ttl: Some(42),
             status_list,
+            // draft-ietf-oauth-status-list-21 §5.2: "The CWT MAY contain other claims", they must
+            // survive a round-trip instead of being dropped
+            extra: vec![(coset::cwt::ClaimName::Text("meaning_of_life".into()), ciborium::Value::Text("42".into()))],
             signature: b"signature".to_vec().into(),
         };
 
@@ -161,6 +172,7 @@ mod tests {
 
         let output = StatusListToken::from_cbor_bytes(&ser).unwrap();
         assert_eq!(input, output);
+        assert_eq!(output.extra, input.extra);
     }
 
     // draft-ietf-oauth-status-list-21 §5.2: a Status List Token without a (valid) claim 16 in its
@@ -177,6 +189,7 @@ mod tests {
             exp: Some(41),
             ttl: Some(42),
             status_list,
+            extra: vec![],
             signature: b"signature".to_vec().into(),
         };
         let ser = input.to_cbor_bytes().unwrap();
@@ -209,6 +222,7 @@ mod tests {
             exp: Some(41),
             ttl: Some(42),
             status_list,
+            extra: vec![],
             signature: b"signature".to_vec().into(),
         };
         let ser = input.to_cbor_bytes().unwrap();

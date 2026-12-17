@@ -20,5 +20,10 @@ pub struct StatusListToken<S: Status = u8> {
     #[builder(default)]
     pub ttl: Option<u64>,
     pub status_list: StatusList<S>,
+    /// The claims of the Status List Token that are not parsed into a dedicated field. A Status
+    /// List Token MAY contain other claims (draft-ietf-oauth-status-list-21 §5.2), they are kept
+    /// so that a decode/encode round-trip does not lose them
+    #[builder(default)]
+    pub extra: Vec<(coset::cwt::ClaimName, ciborium::Value)>,
     pub signature: serde_bytes::ByteBuf,
 }
