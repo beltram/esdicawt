@@ -214,7 +214,13 @@ impl<'de, S: Status> serde::Deserialize<'de> for StatusList<S> {
                         "aggregation_uri" => {
                             aggregation_uri.replace(map.next_value::<url::Url>()?);
                         }
-                        _ => return Err(serde::de::Error::custom("Unsupported claim in a StatusList")),
+                        // The StatusList structure defines bits, lst and optionally aggregation_uri
+                        // but other members may be defined by other specifications, applications
+                        // or a future version of the draft: they are not an error, skip them
+                        // (draft-ietf-oauth-status-list-21 §4.3)
+                        _ => {
+                            map.next_value::<ciborium::Value>()?;
+                        }
                     };
                 }
 
@@ -346,6 +352,29 @@ mod tests {
         let ser = input.to_cbor_bytes().unwrap();
         let output = StatusList::from_cbor_bytes(&ser).unwrap();
         assert_eq!(input, output);
+    }
+
+    // draft-ietf-oauth-status-list-21 §4.3: members other than bits/lst/aggregation_uri may be
+    // defined by other specifications, applications or a future version of the draft, they MUST
+    // not make the StatusList undecodable
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn unknown_members_are_skipped() {
+        let value = ciborium::Value::Map(
+            [
+                (ciborium::Value::Text("bits".into()), ciborium::Value::Integer(1.into())),
+                (ciborium::Value::Text("lst".into()), ciborium::Value::Bytes(hex::decode("78dadbb918000217015d").unwrap())),
+                (ciborium::Value::Text("aggregation_uri".into()), ciborium::Value::Text("https://agg.com".into())),
+                (ciborium::Value::Text("future_extension".into()), ciborium::Value::Integer(42.into())),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let mut bytes = Vec::new();
+        ciborium::ser::into_writer(&value, &mut bytes).unwrap();
+        let output = StatusList::<RawStatus<1>>::from_cbor_bytes(&bytes).unwrap();
+        assert_eq!(output.get(0), Some(RawStatus(1)));
+        assert_eq!(output.aggregation_uri().map(url::Url::as_str), Some("https://agg.com/"));
     }
 
     #[test]
