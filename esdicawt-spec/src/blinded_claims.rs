@@ -259,6 +259,15 @@ impl SaltedArray {
         Ok(())
     }
 
+    /// Adds the item to the array and returns its Redacted Claim Hash, encoding the item only once
+    pub fn push_digested<'a, H: digest::Digest, T: CwtAny + 'a>(&mut self, salted: impl Into<SaltedEntryRef<'a, T>>) -> EsdicawtSpecResult<Vec<u8>> {
+        let mut raw = vec![];
+        ciborium::into_writer(&salted.into(), &mut raw)?;
+        let bstr = seabored::serde::to_vec(&serde_bytes::Bytes::new(&raw))?;
+        self.0.push(InlinedCbor::from_bytes(raw));
+        Ok(H::digest(&bstr).to_vec())
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = EsdicawtSpecResult<&SaltedEntry<Value>>> + '_ {
         self.0.iter().map(InlinedCbor::to_value)
     }

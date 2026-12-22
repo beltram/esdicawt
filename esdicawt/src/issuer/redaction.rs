@@ -61,8 +61,7 @@ where
                             return Err(SdCwtIssuerError::CwtError("A decoy's mapping value must be null"));
                         }
                         let decoy = new_decoy(csprng, decoy_index, decoys)?;
-                        sd_claims.push_ref_bytes::<()>(decoy)?;
-                        rcks.push::<H>(&decoy)?;
+                        rcks.0.push(sd_claims.push_digested::<H, ()>(decoy)?.into());
                         redacted.push(i);
                         continue;
                     }
@@ -107,8 +106,7 @@ where
             if in_array {
                 let salt = new_salt(csprng)?;
                 let salted_element = SaltedElementRef { salt, value: original_value };
-                let rce = RedactedClaimElement::from_salted_entry::<H>(&salted_element)?;
-                sd_claims.push_ref_bytes(salted_element)?;
+                let rce = RedactedClaimElement::from(sd_claims.push_digested::<H, _>(salted_element)?);
                 *value = rce.to_cbor_value()?;
             }
         }
@@ -138,15 +136,13 @@ where
                     if let Value::Tag(TO_BE_DECOY_TAG, decoy_index) = value {
                         // ... a decoy in an Array. So we insert it in the disclosures and replace the element with its digest in the array
                         let decoy = new_decoy(csprng, decoy_index, decoys)?;
-                        let rce = RedactedClaimElement::from_salted_entry::<H>(&decoy)?;
-                        sd_claims.push_ref_bytes::<()>(decoy)?;
+                        let rce = RedactedClaimElement::from(sd_claims.push_digested::<H, ()>(decoy)?);
                         *value = rce.to_cbor_value()?;
                     } else if let Value::Tag(TO_BE_REDACTED_TAG, original_value) = value {
                         // ... in an Array. So we insert it in the disclosures and replace the element with its digest in the array
                         let salt = new_salt(csprng)?;
                         let salted_element = SaltedElementRef { salt, value: original_value };
-                        let rce = RedactedClaimElement::from_salted_entry::<H>(&salted_element)?;
-                        sd_claims.push_ref_bytes(salted_element)?;
+                        let rce = RedactedClaimElement::from(sd_claims.push_digested::<H, _>(salted_element)?);
                         *value = rce.to_cbor_value()?;
                     }
                 }
@@ -175,8 +171,7 @@ where
             name: &parent_label,
             value,
         };
-        rcks.push::<H>(&salted_claim)?;
-        sd_claims.push_ref_bytes(salted_claim)?;
+        rcks.0.push(sd_claims.push_digested::<H, _>(salted_claim)?.into());
     }
     Ok(())
 }
