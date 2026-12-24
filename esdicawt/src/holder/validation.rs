@@ -296,6 +296,60 @@ mod tests {
     }
 
     #[test]
+    fn should_fail_when_expected_audience_or_cnonce_is_absent() {
+        let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
+        let issuer_verifying_key = CoseKeySet::builder().with(&issuer_signing_key.verifying_key()).unwrap().build();
+        let issuer = Ed25519Issuer::<Value>::new(issuer_signing_key);
+
+        let holder_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
+        let holder = Ed25519Holder::<Value>::new(holder_signing_key.clone());
+
+        let issue = |audience, cnonce| {
+            let mut issuer_params = default_issuer_params(&holder_signing_key, None);
+            issuer_params.issuer = "iss-a";
+            issuer_params.subject = "sub-a".into();
+            issuer_params.audience = audience;
+            issuer_params.cnonce = cnonce;
+            issuer.issue_cwt(&mut rand::rng(), issuer_params).unwrap().to_cbor_bytes().unwrap()
+        };
+        let params = |expected_audience, expected_cnonce| HolderValidationParams {
+            expected_subject: Some("sub-a"),
+            expected_issuer: Some("iss-a"),
+            expected_audience,
+            expected_cnonce,
+            ..Default::default()
+        };
+
+        // both claims absent
+        let sd_cwt = issue(None, None);
+        holder.verify_sd_cwt(&sd_cwt, params(None, None), &issuer_verifying_key).unwrap();
+        std::assert_matches!(
+            holder.verify_sd_cwt(&sd_cwt, params(Some("aud-a"), None), &issuer_verifying_key),
+            Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::AudienceMismatch { expected, actual })) if expected == "aud-a" && actual.is_empty()
+        );
+        std::assert_matches!(
+            holder.verify_sd_cwt(&sd_cwt, params(None, Some(b"cnonce-a")), &issuer_verifying_key),
+            Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::CnonceMismatch { expected, actual })) if expected == b"cnonce-a" && actual.is_empty()
+        );
+
+        // audience present, cnonce absent
+        let sd_cwt = issue(Some("aud-a"), None);
+        holder.verify_sd_cwt(&sd_cwt, params(Some("aud-a"), None), &issuer_verifying_key).unwrap();
+        std::assert_matches!(
+            holder.verify_sd_cwt(&sd_cwt, params(None, Some(b"cnonce-a")), &issuer_verifying_key),
+            Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::CnonceMismatch { expected, actual })) if expected == b"cnonce-a" && actual.is_empty()
+        );
+
+        // cnonce present, audience absent
+        let sd_cwt = issue(None, Some(b"cnonce-a"));
+        holder.verify_sd_cwt(&sd_cwt, params(None, Some(b"cnonce-a")), &issuer_verifying_key).unwrap();
+        std::assert_matches!(
+            holder.verify_sd_cwt(&sd_cwt, params(Some("aud-a"), None), &issuer_verifying_key),
+            Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::AudienceMismatch { expected, actual })) if expected == "aud-a" && actual.is_empty()
+        );
+    }
+
+    #[test]
     fn should_fail_when_disclosures_invalid() {
         let issuer_signing_key = ed25519_dalek::SigningKey::generate(&mut rand::rng());
         let issuer_verifying_key = CoseKeySet::builder().with_signing_key(&issuer_signing_key).unwrap().build();
