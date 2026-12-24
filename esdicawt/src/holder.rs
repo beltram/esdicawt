@@ -136,24 +136,26 @@ pub trait Holder {
             }
         }
 
-        // audience
-        if let Some((actual, expected)) = payload.inner.audience.as_ref().zip(params.expected_audience)
-            && actual != expected
-        {
-            return Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::AudienceMismatch {
-                actual: actual.to_owned(),
-                expected: expected.to_owned(),
-            }));
+        // audience: an absent audience does not satisfy an expectation
+        if let Some(expected) = params.expected_audience {
+            let actual = payload.inner.audience.as_deref().unwrap_or_default();
+            if actual != expected {
+                return Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::AudienceMismatch {
+                    actual: actual.to_owned(),
+                    expected: expected.to_owned(),
+                }));
+            }
         }
 
-        // cnonce
-        if let Some((actual, expected)) = payload.inner.cnonce.as_ref().zip(params.expected_cnonce)
-            && actual != expected
-        {
-            return Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::CnonceMismatch {
-                actual: actual.to_vec(),
-                expected: expected.to_owned(),
-            }));
+        // cnonce: an absent cnonce does not satisfy an expectation
+        if let Some(expected) = params.expected_cnonce {
+            let actual = payload.inner.cnonce.as_ref().map(|b| b.as_slice()).unwrap_or_default();
+            if actual != expected {
+                return Err(SdCwtHolderError::ValidationError(SdCwtHolderValidationError::CnonceMismatch {
+                    actual: actual.to_vec(),
+                    expected: expected.to_owned(),
+                }));
+            }
         }
 
         // key confirmation
