@@ -59,10 +59,6 @@ impl<'de, Extra: CustomClaims> serde::Deserialize<'de> for SdUnprotected<Extra> 
                             .map_err(|err| A::Error::custom(format!("Cannot deserialize sd_claims: {err}")))?;
                         // see https://datatracker.ietf.org/doc/html/draft-ietf-spice-sd-cwt#name-kbt-and-sd-cwt-verifier-val
                         if salted_array.is_empty() {
-                            // previous versions used to encode an empty 'sd_claims' instead of omitting it: treat it as absent
-                            #[cfg(feature = "backward")]
-                            continue;
-                            #[cfg(not(feature = "backward"))]
                             return Err(A::Error::custom(crate::EsdicawtSpecError::EmptySdClaims));
                         }
                         sd_claims.replace(salted_array);
@@ -111,12 +107,8 @@ mod tests {
     #[test]
     fn should_reject_empty_sd_claims() {
         let empty = cbor!({ 17 => [] }).unwrap().to_cbor_bytes().unwrap();
-        #[cfg(not(feature = "backward"))]
         assert!(SdUnprotected::<NoClaims>::from_cbor_bytes(&empty).is_err());
-        // previous versions encoded an empty 'sd_claims': it is ignored
-        #[cfg(feature = "backward")]
-        assert_eq!(SdUnprotected::<NoClaims>::from_cbor_bytes(&empty).unwrap(), unprotected(None));
-        // an empty 'sd_claims' is never produced, even with the 'backward' feature
+        // an empty 'sd_claims' is never produced either
         assert!(unprotected(Some(SaltedArray::default())).to_cbor_bytes().is_err());
     }
 }

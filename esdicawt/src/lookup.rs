@@ -334,7 +334,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod backward {
+mod snapshots {
     use super::*;
     use crate::{
         snapshots::{SdCwtSnapshots, SdKbtSnapshots},
@@ -348,8 +348,6 @@ mod backward {
         for snapshot in SdKbtSnapshots::iter() {
             let sd_kbt = KbtCwt::<CustomTokenClaims>::from_cbor_bytes(&snapshot.sd_kbt()).unwrap();
             match snapshot {
-                #[cfg(feature = "backward")]
-                SdKbtSnapshots::FullDraft08 => sd_kbt_queries(&sd_kbt),
                 SdKbtSnapshots::Full => sd_kbt_queries(&sd_kbt),
                 _ => Ok(()),
             }
@@ -359,8 +357,6 @@ mod backward {
         for snapshot in SdCwtSnapshots::iter() {
             let sd_cwt = SdCwtIssued::<CustomTokenClaims>::from_cbor_bytes(&snapshot.sd_cwt()).unwrap();
             match snapshot {
-                #[cfg(feature = "backward")]
-                SdCwtSnapshots::FullDraft08 => sd_cwt_queries(&sd_cwt),
                 SdCwtSnapshots::Full => sd_cwt_queries(&sd_cwt),
                 _ => Ok(()),
             }

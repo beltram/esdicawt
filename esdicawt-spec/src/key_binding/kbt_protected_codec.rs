@@ -73,17 +73,8 @@ impl<'de, IssuerPayloadClaims: Select, IssuerProtectedClaims: CustomClaims, Issu
                             Ok(COSE_HEADER_KCWT) => {
                                 let issuer_sd_cwt = v
                                     .deserialized::<SdCwtIssued<_, _, _>>()
-                                    .map_err(|value| A::Error::custom(format!("'issuer-sd-cwt' is not a sd-cwt-presentation: {value:?}")));
-
-                                #[cfg(feature = "backward")]
-                                let issuer_sd_cwt = issuer_sd_cwt.or_else(|_| {
-                                    v.deserialized::<crate::inlined_cbor::InlinedCbor<SdCwtIssued<_, _, _>>>()
-                                        .map_err(|value| A::Error::custom(format!("'issuer-sd-cwt' is not a sd-cwt-presentation: {value:?}")))?
-                                        .try_into_value()
-                                        .map_err(A::Error::custom)
-                                });
-
-                                kcwt = Some(issuer_sd_cwt?);
+                                    .map_err(|value| A::Error::custom(format!("'issuer-sd-cwt' is not a sd-cwt-presentation: {value:?}")))?;
+                                kcwt = Some(issuer_sd_cwt);
                             }
                             _ => {
                                 extra.push((k, v));

@@ -19,7 +19,6 @@ ml-dsa-65 = ["dep:ml-dsa", "cose-key/ml-dsa-65", "cose-key/signature", "dep:sha2
 ml-dsa-87 = ["dep:ml-dsa", "cose-key/ml-dsa-87", "cose-key/signature", "dep:sha2"]
 test-utils = ["esdicawt-spec/test-utils", "ed25519", "p256", "p384", "dep:sha2", "cose-key/ed25519", "cose-key/p256", "cose-key/p384", "status"]
 status = ["dep:status-list", "dep:url", "esdicawt-spec/status"]
-backward = ["esdicawt-spec/backward"]
 test-vectors = []
 
 [dependencies]

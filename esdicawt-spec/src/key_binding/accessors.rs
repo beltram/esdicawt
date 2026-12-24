@@ -24,78 +24,7 @@ impl<
             .find_map(|(k, v)| matches!(k, Value::Integer(i) if i == COSE_HEADER_KCWT.into()).then_some(v))
             .ok_or(EsdicawtSpecError::ImplementationError("Invalid SD-KBT, missing kcwt"))?;
 
-        let sd_cwt = kcwt.deserialized::<SdCwtIssued<Value, IssuerProtectedClaims, IssuerUnprotectedClaims>>();
-
-        #[cfg(feature = "backward")]
-        let sd_cwt = sd_cwt.or_else(|_| {
-            kcwt.deserialized::<crate::key_binding::InlinedCbor<SdCwtIssued<Value, IssuerProtectedClaims, IssuerUnprotectedClaims>>>()?
-                .try_into_value()
-        });
-
-        #[allow(clippy::needless_question_mark)]
-        Ok(sd_cwt?)
-    }
-
-    /// Whether this SD-KBT comes from a draft-08 implementation, which either:
-    /// * wrapped the 'kcwt' in a bstr instead of inlining the SD-CWT
-    /// * or computed the Redacted Claim Hashes over the raw disclosure instead of wrapping it in a bstr. Since the whole
-    ///   SD-CWT uses the same one, only the first disclosure is checked.
-    ///
-    /// `None` when the 'kcwt' is inlined and there is no disclosure to tell. `hasher` is the one of the 'sd_alg' of the SD-CWT.
-    #[cfg(feature = "backward")]
-    pub fn is_draft_08(&self, hasher: std::rc::Rc<dyn digest::DynDigest>) -> Option<bool> {
-        use crate::{blinded_claims::SaltedEntry, redacted_claims::ToRedacted as _};
-
-        let kcwt_is_bstr = self
-            .protected
-            .upcast_value()
-            .ok()?
-            .into_map()
-            .ok()?
-            .into_iter()
-            .any(|(k, v)| matches!(k, Value::Integer(i) if i == COSE_HEADER_KCWT.into()) && v.is_bytes());
-        if kcwt_is_bstr {
-            return Some(true);
-        }
-
-        let disclosures = self.disclosures().ok()??;
-        let first = disclosures.iter().next().transpose().ok()??;
-
-        // the Redacted Claim Hash is either in the payload or nested in another disclosure
-        let payload = self.sd_cwt().ok()?.payload.upcast_value().ok()?;
-        let mut values = vec![&payload];
-        for disclosure in disclosures.iter() {
-            match disclosure.ok()? {
-                SaltedEntry::Claim(claim) => values.push(&claim.value),
-                SaltedEntry::Element(element) => values.push(&element.value),
-                SaltedEntry::Decoy(_) => {}
-            }
-        }
-
-        // Whether `digest` is a Redacted Claim Key or a Redacted Claim Element at any depth of `value`
-        fn contains_redacted_hash(value: &Value, digest: &[u8]) -> bool {
-            let is_digest = |v: &Value| matches!(v, Value::Bytes(b) if b == digest);
-            match value {
-                Value::Tag(crate::REDACTED_CLAIM_ELEMENT_TAG, v) => is_digest(v),
-                Value::Tag(_, v) => contains_redacted_hash(v, digest),
-                Value::Array(array) => array.iter().any(|v| contains_redacted_hash(v, digest)),
-                Value::Map(map) => map.iter().any(|(k, v)| match k {
-                    Value::Simple(crate::CWT_LABEL_REDACTED_TAG) => matches!(v, Value::Array(hashes) if hashes.iter().any(is_digest)),
-                    _ => contains_redacted_hash(v, digest),
-                }),
-                _ => false,
-            }
-        }
-
-        let is_redacted = |digest: &[u8]| values.iter().any(|v| contains_redacted_hash(v, digest));
-
-        if is_redacted(&first.to_redacted_detached_hasher(hasher.clone()).ok()?) {
-            Some(false)
-        } else if is_redacted(&first.old_to_redacted_detached_hasher(hasher).ok()?) {
-            Some(true)
-        } else {
-            None
-        }
+        Ok(kcwt.deserialized::<SdCwtIssued<Value, IssuerProtectedClaims, IssuerUnprotectedClaims>>()?)
     }
 
     /// SD-KBT expiration, different from SD-CWT one !!!
