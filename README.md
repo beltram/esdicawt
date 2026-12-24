@@ -43,7 +43,7 @@ Examples below are against version `0.13.2`.
 
 ## Features
 
-There is no default feature: enable at least one cipher suite (`ed25519`, `ed448`, `p256`, `p384`, `p521`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer`, `Holder` and, with `status`, `StatusListIssuer` in `esdicawt::vendor`, and lets a `CoseKeySet` verify the SD-CWTs it signs. ML-DSA (experimental) holder keys go in the 'cnf' claim through `vendor::MlDsaVerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `backward` (accept tokens from older drafts), `test-vectors` (artificial time), `test-utils` (test helpers).
+There is no default feature: enable at least one cipher suite (`ed25519`, `ed448`, `p256`, `p384`, `p521`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`), otherwise you must implement `Verifier::digest` yourself. Each one also brings a ready-made `Issuer`, `Holder` and, with `status`, `StatusListIssuer` in `esdicawt::vendor`, and lets a `CoseKeySet` verify the SD-CWTs it signs. ML-DSA (experimental) holder keys go in the 'cnf' claim through `vendor::MlDsaVerifyingKey`. Others: `pem` (load keys from PEM/DER), `status` (Token Status List), `test-vectors` (artificial time), `test-utils` (test helpers).
 
 ```toml
 [dependencies]
@@ -432,13 +432,13 @@ That is the whole impl — `digest` is defaulted when a cipher-suite feature is 
 * Tags: 58 *To Be Redacted*, 60 *Redacted Claim Element*, 62 *To Be Decoy*; `redacted_claim_keys` is simple value 59.
 * Salts are 128-bit.
 
-Older revisions differ on the wire (e.g. digests were not taken over the `bstr`-wrapped disclosure, and `kcwt` was itself wrapped in a `bstr`); `feature = "backward"` accepts such tokens. Draft test vectors live in `esdicawt-test-vector`, byte-exact snapshots in `esdicawt/src/snapshots/`.
+Older revisions differ on the wire (e.g. digests were not taken over the `bstr`-wrapped disclosure, and `kcwt` was itself wrapped in a `bstr`); such tokens are rejected. Draft test vectors live in `esdicawt-test-vector`, byte-exact snapshots in `esdicawt/src/snapshots/`.
 
 ## Building
 
 ```console
 cargo build
-cargo test                          # CI also runs: cargo test --features backward
+cargo test
 cargo fmt --all -- --check
 cargo clippy --tests -- -D warnings
 cargo hack check --feature-powerset --no-dev-deps   # each feature alone

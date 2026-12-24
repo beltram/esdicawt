@@ -292,19 +292,12 @@ impl SaltedArray {
 
     /// Digests are computed over the disclosures bytes as received, not over a re-encoding of their decoded value
     fn digested_with(&self, mut digest: impl FnMut(&[u8]) -> Vec<u8>) -> EsdicawtSpecResult<SaltedArrayHashing<'_>> {
-        #[cfg(not(feature = "backward"))]
         let expected_len = self.0.len();
-        #[cfg(feature = "backward")]
-        let expected_len = self.0.len() * 2;
 
         let mut digested = HashMap::with_capacity(expected_len);
         for salted_entry in &self.0 {
             let raw = salted_entry.to_bytes()?;
             let value = Cow::Borrowed(salted_entry.to_value()?);
-
-            // the old digest was computed over the raw bytes without wrapping them in a bstr
-            #[cfg(feature = "backward")]
-            digested.insert(digest(raw), value.clone());
 
             let bstr = seabored::serde::to_vec(&serde_bytes::Bytes::new(raw))?;
             digested.insert(digest(&bstr), value);
@@ -389,17 +382,7 @@ impl<'a> SaltedArrayHashing<'a> {
     pub fn get_unchecked(&'a self, k: &[u8]) -> Option<&'a GenericSaltedEntry<'a>> {
         match self {
             Self::SaltedArrayWithDigests(m) => m.get(k),
-            Self::SaltedArrayToVerify(v) => v.iter().find_map(|(r, se)| {
-                #[cfg(feature = "backward")]
-                {
-                    r.get().and_then(|(new, old)| if new == k || old == k { Some(se) } else { None })
-                }
-
-                #[cfg(not(feature = "backward"))]
-                {
-                    r.get().and_then(|b| if b == k { Some(se) } else { None })
-                }
-            }),
+            Self::SaltedArrayToVerify(v) => v.iter().find_map(|(r, se)| r.get().and_then(|b| if b == k { Some(se) } else { None })),
         }
     }
 
@@ -409,15 +392,7 @@ impl<'a> SaltedArrayHashing<'a> {
             Self::SaltedArrayToVerify(v) => v.iter().find_map(|(r, se)| {
                 r.or_init::<H>(se.as_ref());
 
-                #[cfg(feature = "backward")]
-                {
-                    r.get().and_then(|(new, old)| if new == k || old == k { Some(se) } else { None })
-                }
-
-                #[cfg(not(feature = "backward"))]
-                {
-                    r.get().and_then(|b| if b == k { Some(se) } else { None })
-                }
+                r.get().and_then(|b| if b == k { Some(se) } else { None })
             }),
         }
     }
@@ -427,14 +402,7 @@ impl<'a> SaltedArrayHashing<'a> {
             Self::SaltedArrayWithDigests(m) => m.get(key),
             Self::SaltedArrayToVerify(v) => v.iter().find_map(|(r, se)| {
                 r.or_init_detached_hasher(se.as_ref(), hasher);
-                #[cfg(feature = "backward")]
-                {
-                    r.get().and_then(|(new, old)| (new == key || old == key).then_some(se))
-                }
-                #[cfg(not(feature = "backward"))]
-                {
-                    r.get().and_then(|k| (k == key).then_some(se))
-                }
+                r.get().and_then(|k| (k == key).then_some(se))
             }),
         }
     }
@@ -445,16 +413,7 @@ impl<'a> SaltedArrayHashing<'a> {
             Self::SaltedArrayWithDigests(m) => m.remove(key),
             Self::SaltedArrayToVerify(v) => v
                 .iter()
-                .position(|(r, _)| {
-                    #[cfg(feature = "backward")]
-                    {
-                        r.get().map(|(new, old)| new == key || old == key).unwrap_or_default()
-                    }
-                    #[cfg(not(feature = "backward"))]
-                    {
-                        r.get().map(|k| k == key).unwrap_or_default()
-                    }
-                })
+                .position(|(r, _)| r.get().map(|k| k == key).unwrap_or_default())
                 .map(|pos| v.swap_remove(pos))
                 .map(|(_, se)| se),
         }
@@ -467,14 +426,7 @@ impl<'a> SaltedArrayHashing<'a> {
                 .iter()
                 .position(|(r, se)| {
                     r.or_init_detached_hasher(se.as_ref(), hasher);
-                    #[cfg(feature = "backward")]
-                    {
-                        r.get().map(|(new, old)| new == key || old == key).unwrap_or_default()
-                    }
-                    #[cfg(not(feature = "backward"))]
-                    {
-                        r.get().map(|k| k == key).unwrap_or_default()
-                    }
+                    r.get().map(|k| k == key).unwrap_or_default()
                 })
                 .map(|pos| v.swap_remove(pos))
                 .map(|(_, se)| se),
@@ -497,17 +449,7 @@ impl<'a> SaltedArrayHashing<'a> {
                 let mut idx = 0;
                 while let Some((r, se)) = v.get(idx) {
                     r.or_init_detached_hasher(se.as_ref(), hasher);
-                    let in_keys = r.get().is_some_and(|digests_of_entry| {
-                        #[cfg(feature = "backward")]
-                        {
-                            let (new, old) = digests_of_entry;
-                            digests.contains(new.as_slice()) || digests.contains(old.as_slice())
-                        }
-                        #[cfg(not(feature = "backward"))]
-                        {
-                            digests.contains(digests_of_entry.as_slice())
-                        }
-                    });
+                    let in_keys = r.get().is_some_and(|digests_of_entry| digests.contains(digests_of_entry.as_slice()));
                     if !in_keys {
                         idx += 1;
                         continue;

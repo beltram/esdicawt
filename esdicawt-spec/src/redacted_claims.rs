@@ -36,32 +36,13 @@ pub trait ToRedacted: serde::Serialize {
         Value::Bytes(cbor_bytes).to_seabored_bytes()
     }
 
-    #[cfg(feature = "backward")]
-    fn old_to_redacted_bstr(&self) -> EsdicawtSpecResult<Vec<u8>> {
-        let mut cbor_bytes = vec![];
-        ciborium::into_writer(self, &mut cbor_bytes)?;
-        Ok(cbor_bytes)
-    }
-
     fn to_redacted<H: digest::Digest>(&self) -> EsdicawtSpecResult<digest::Output<H>> {
         Ok(H::digest(self.to_redacted_bstr()?))
-    }
-
-    #[cfg(feature = "backward")]
-    fn old_to_redacted<H: digest::Digest>(&self) -> EsdicawtSpecResult<digest::Output<H>> {
-        Ok(H::digest(self.old_to_redacted_bstr()?))
     }
 
     fn to_redacted_detached_hasher(&self, hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Vec<u8>> {
         let mut h = hasher.box_clone();
         h.update(&self.to_redacted_bstr()?);
-        Ok(h.finalize().to_vec())
-    }
-
-    #[cfg(feature = "backward")]
-    fn old_to_redacted_detached_hasher(&self, hasher: Rc<dyn digest::DynDigest>) -> EsdicawtSpecResult<Vec<u8>> {
-        let mut h = hasher.box_clone();
-        h.update(&self.old_to_redacted_bstr()?);
         Ok(h.finalize().to_vec())
     }
 }

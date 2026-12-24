@@ -260,20 +260,11 @@ fn __verify_sd_kbt_claims<
         // compute the hash of all disclosures
         let hasher = digest(sd_alg)?;
         let mut disclosures = disclosures.digested_detached_hasher(&hasher)?;
-        #[cfg(feature = "backward")]
-        let disclosures_size = disclosures.len();
 
         walk::walk_payload(hasher, &mut generic_sd_cwt_payload, &mut disclosures)?;
 
         // disclosures not found in the SD-CWT payload => invalid
         let orphan_disclosures = disclosures;
-        #[cfg(feature = "backward")]
-        if disclosures_size != orphan_disclosures.len() * 2 {
-            dbg!(&orphan_disclosures.len());
-            return Err(SdCwtVerifierError::OrphanDisclosure);
-        }
-
-        #[cfg(not(feature = "backward"))]
         if !orphan_disclosures.is_empty() {
             return Err(SdCwtVerifierError::OrphanDisclosure);
         }
@@ -1947,7 +1938,7 @@ pub mod test_utils {
 }
 
 #[cfg(test)]
-mod backward {
+mod snapshots {
     use super::*;
     use crate::{
         TimeVerification,
@@ -1962,40 +1953,10 @@ mod backward {
     fn should_work_with_snapshot_sd_kbt() {
         for snapshot in SdKbtSnapshots::iter() {
             match snapshot {
-                #[cfg(feature = "backward")]
-                SdKbtSnapshots::FullDraft08 | SdKbtSnapshots::NoneDraft08 => sd_kbt_verification::<CustomTokenClaims>(&snapshot.sd_kbt()),
                 SdKbtSnapshots::Full | SdKbtSnapshots::None => sd_kbt_verification::<CustomTokenClaims>(&snapshot.sd_kbt()),
             }
             .inspect_err(|err: &anyhow::Error| panic!("'{snapshot:?}' failed because: {err:?}"))
             .unwrap();
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "backward")]
-    fn should_tell_draft_08_sd_kbt() {
-        for snapshot in SdKbtSnapshots::iter() {
-            let sd_kbt = esdicawt_spec::key_binding::KbtCwt::<Value>::from_cbor_bytes(&snapshot.sd_kbt()).unwrap();
-            let expected = match snapshot {
-                SdKbtSnapshots::Full => Some(false),
-                // the 'kcwt' wrapped in a bstr tells, even without any disclosure
-                SdKbtSnapshots::FullDraft08 | SdKbtSnapshots::NoneDraft08 => Some(true),
-                SdKbtSnapshots::None => None,
-            };
-            assert_eq!(sd_kbt.is_draft_08(std::rc::Rc::new(sha2::Sha256::default())), expected, "{snapshot:?}");
-        }
-    }
-
-    /// Previous versions encoded an empty 'sd_claims' instead of omitting it
-    #[test]
-    #[cfg(feature = "backward")]
-    fn should_ignore_empty_sd_claims() {
-        for legacy in [
-            include_str!("verifier/fixtures/sd-kbt-none-ed25519-empty-sd-claims.hex"),
-            include_str!("verifier/fixtures/sd-kbt-none-ed25519-draft08-empty-sd-claims.hex"),
-        ] {
-            let sd_kbt = hex::decode(legacy.trim()).unwrap();
-            sd_kbt_verification::<CustomTokenClaims>(&sd_kbt).unwrap();
         }
     }
 
